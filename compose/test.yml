@@ -1,0 +1,66 @@
+# Tests run installed adapter code; captured source supplies cases and native references.
+x-test: &test
+  image: ${TEST_IMAGE:?Select a built image}
+  user: "${TEST_UID:?}:${TEST_GID:?}"
+  pull_policy: never
+  entrypoint: [python, -B, /shared-test-suite.py]
+  network_mode: none
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  pids_limit: 128
+  cpus: 2
+  mem_limit: 2g
+  memswap_limit: 2g
+  tmpfs: ["/tmp:rw,nosuid,nodev,noexec,size=256m"]
+  environment:
+    PYTHONPATH: /tests/unit:/tests/provider:/opt/inference:/opt/inference/simply2d:/opt/provider
+  volumes:
+    - type: bind
+      source: ${TEST_CHECKOUT:?}/tests
+      target: /tests
+      read_only: true
+      bind: {create_host_path: false}
+x-test-suites: &suites
+  provider:
+    <<: *test
+    command: [/tests/provider, --top-level, /tests/provider, --pattern, "${TEST_PATTERN:?}", --workers, "${TEST_WORKERS:?}"]
+  unit-normative:
+    <<: *test
+    command: [/tests/unit/normative, --top-level, /tests/unit/normative, --pattern, "${TEST_PATTERN:?}", --workers, "${TEST_WORKERS:?}"]
+  unit-adversarial:
+    <<: *test
+    command: [/tests/unit/adversarial, --top-level, /tests/unit/adversarial, --pattern, "${TEST_PATTERN:?}", --workers, "${TEST_WORKERS:?}"]
+  model:
+    <<: *test
+    mem_limit: 8g
+    memswap_limit: 8g
+    tmpfs: ["/tmp:rw,nosuid,nodev,exec,size=512m"]
+    volumes:
+      - type: bind
+        source: ${TEST_CHECKOUT:?}/tests
+        target: /tests
+        read_only: true
+        bind: {create_host_path: false}
+      - type: bind
+        source: ${TEST_CHECKOUT:?}/model/upstream
+        target: /reference
+        read_only: true
+        bind: {create_host_path: false}
+      - type: bind
+        source: ${SIMPLY2D_CHECKPOINTS:?Run through make for the durable checkpoint grant}
+        target: /checkpoints
+        read_only: true
+        bind: {create_host_path: false}
+      - type: bind
+        source: ${TEST_CHECKOUT:?}/model/release.toml
+        target: /release.toml
+        read_only: true
+        bind: {create_host_path: false}
+      - type: bind
+        source: ${TEST_CHECKOUT:?}/deployments/localhost/config/provider.toml
+        target: /deployment.toml
+        read_only: true
+        bind: {create_host_path: false}
+    command: [/tests/model, --top-level, /tests/model, --pattern, "${TEST_PATTERN:?}", --workers, "1"]
+services: *suites

@@ -14,8 +14,10 @@ upstream/init: ## Initialize the exact scientific Gitlink; no scientific executi
 test/provider: ## Run the installed provider's offline composition cases.
 	@$(provider_inputs); exec bash "$(provider_tools)/test.sh" "$(REPOSITORY_ROOT)" "$$NMR_SELECTED_DOCKER_ENDPOINT" provider provider "$$REPRO_TEST_PATTERN" "$$REPRO_TEST_WORKERS"
 
-test/unit: ## Run hardware-independent scientific adapter checks in the declared worker environment.
-	@$(provider_inputs); exec bash "$(provider_tools)/test.sh" "$(REPOSITORY_ROOT)" "$$NMR_SELECTED_DOCKER_ENDPOINT" worker-cuda unit "$$REPRO_TEST_PATTERN" "$$REPRO_TEST_WORKERS"
+test/unit: test/unit/normative test/unit/adversarial ## Run CPU adapter checks without checkpoints or credentials.
+.PHONY: test/unit/normative test/unit/adversarial
+test/unit/normative test/unit/adversarial:
+	@$(provider_inputs); exec bash "$(provider_tools)/test.sh" "$(REPOSITORY_ROOT)" "$$NMR_SELECTED_DOCKER_ENDPOINT" worker-cuda unit-$(@F) "$$REPRO_TEST_PATTERN" "$$REPRO_TEST_WORKERS"
 
 test/operator: ## Check the actual host entrypoints without a model or credentials.
 	@exec bash "$(provider_tools)/test.sh" --host "$(REPOSITORY_ROOT)" tests/operator "$$REPRO_TEST_PATTERN" "$$REPRO_TEST_WORKERS"
