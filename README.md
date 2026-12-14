@@ -57,8 +57,14 @@ proxy/outbox volumes named in `deployments/localhost/provider.yaml`. These belon
 to the maintained NMR API provisioning lane; startup mounts them directly.
 The offering uses the existing `peaks_from_mol` analysis kind.
 
+Prepare the public startup files' permissions on each deployment host; Git does
+not preserve group-write permissions. `qualify` runs the selected deployment's
+image admission and startup probes without changing deployed services.
+
 ```sh
+chmod 0644 deployments/localhost/config/provider.toml model/release.toml
 make config DEPLOYMENT=localhost DOCKER_CONTEXT=science
+make qualify DEPLOYMENT=localhost DOCKER_CONTEXT=science
 make up DEPLOYMENT=localhost DOCKER_CONTEXT=science
 make status DEPLOYMENT=localhost DOCKER_CONTEXT=science
 make down DEPLOYMENT=localhost DOCKER_CONTEXT=science
