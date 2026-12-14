@@ -31,7 +31,9 @@ class Predictor:
         """Verify and initialize each independently selected checkpoint once."""
 
         if self.device not in ("cpu", "cuda"):
-            raise ValueError("Cannot load Simply2D: device must be cpu or cuda.")
+            configured_device = self.device
+
+            raise ValueError(f"Cannot load Simply2D with {configured_device=}: select cpu or cuda.")
 
         if (self.device == "cuda") and not torch.cuda.is_available():
             raise RuntimeError("Cannot load Simply2D: the configured CUDA device is unavailable.")
@@ -149,8 +151,8 @@ class Predictor:
                         solvent = batch.get("solvent") if loaded_model["solvent"] else None
 
                         if route == "carbon":
-                            values = model(*graph_inputs, solvent=solvent).float().reshape(-1)
-                            values = values * checkpoint["y_std"] + checkpoint["y_mean"]
+                            node_shifts = model(*graph_inputs, solvent=solvent).float().reshape(-1)
+                            node_shifts = node_shifts * checkpoint["y_std"] + checkpoint["y_mean"]
                         else:
                             precision = (
                                 torch.amp.autocast("cuda", dtype=torch.bfloat16)
@@ -162,14 +164,17 @@ class Predictor:
                                 encoded = model.encode(*graph_inputs, solvent=solvent)
 
                             # Native heteronuclear heads run outside bf16 autocast.
-                            values = head(encoded.float()).float().reshape(-1)
+                            node_shifts = head(encoded.float()).float().reshape(-1)
 
-                            values = values * checkpoint["head_y_std"] + checkpoint["head_y_mean"]
+                            node_shifts = node_shifts * checkpoint["head_y_std"] + checkpoint["head_y_mean"]
 
-                        values = values.cpu().numpy().astype(np.float32)
+                        node_shifts = node_shifts.cpu().numpy().astype(np.float32)
 
-                        if values.shape != (sum(prepared_graphs[graph_index].size for graph_index in graph_ids),):
-                            raise RuntimeError("Native model output does not contain exactly one value per graph node.")
+                        batch_node_count = sum(prepared_graphs[graph_index].size for graph_index in graph_ids)
+                        node_shift_shape = node_shifts.shape
+
+                        if node_shift_shape != (batch_node_count,):
+                            raise RuntimeError(f"Cannot unpack native predictions for {nucleus=}: {node_shift_shape=} does not match {batch_node_count=} nodes.")
 
                         offset = 0
 
@@ -180,7 +185,7 @@ class Predictor:
                                 graph,
                                 nucleus,
                                 route,
-                                values[offset : offset + graph.size]
+                                node_shifts[offset : offset + graph.size]
                             )
 
                             offset += graph.size
@@ -199,13 +204,14 @@ class Predictor:
 
         result = PredictionResult("simply2d.prediction.v1", list(self.identities), self.identity(), results)
 
-        if (
-            len(json.dumps(asdict(result), ensure_ascii=True, allow_nan=False, separators=(",", ":")).encode())
-            > self.limits.max_result_bytes
-        ):
+        encoded_result_bytes = len(
+            json.dumps(asdict(result), ensure_ascii=True, allow_nan=False, separators=(",", ":")).encode()
+        )
+
+        if encoded_result_bytes > self.limits.max_result_bytes:
             raise ScientificRejection(
                 "result_limit",
-                "The scientific report exceeds the configured result byte budget."
+                f"Cannot return the scientific report: {encoded_result_bytes} bytes exceed the configured limit of {self.limits.max_result_bytes}.",
             )
 
         return result

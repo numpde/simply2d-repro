@@ -17,28 +17,28 @@ def main() -> None:
     options = parser.parse_args()
 
     if options.action == "compose-argv":
-        (root, deployment, output) = options.arguments
-        root = Path(root).resolve(strict=True)
+        (repository_path, deployment_name, argv_output_path) = options.arguments
+        repository_root = Path(repository_path).resolve(strict=True)
 
-        if re.fullmatch(r"[a-z0-9][a-z0-9_-]*", deployment) is None:
-            raise ValueError("Select an existing deployment by its directory name.")
+        if re.fullmatch(r"[a-z0-9][a-z0-9_-]*", deployment_name) is None:
+            raise ValueError(f"Cannot select {deployment_name=}: use lowercase letters, digits, underscores or hyphens, starting with a letter or digit.")
 
-        directory = root / "deployments" / deployment
+        deployment_directory = repository_root / "deployments" / deployment_name
 
-        if not directory.is_dir():
-            raise ValueError(f"Cannot select deployment {deployment}: directory is absent.")
+        if not deployment_directory.is_dir():
+            raise ValueError(f"Cannot select {deployment_name=}: {deployment_directory=!s} is not a directory.")
 
-        arguments = ["compose", "--project-directory", str(root), "--env-file", "/dev/null"]
+        compose_arguments = ["compose", "--project-directory", str(repository_root), "--env-file", "/dev/null"]
 
-        for path in (
-            root / "compose/inference.yaml",
-            directory / "compose.yaml",
-            root / "compose/provider.yaml",
-            directory / "provider.yaml",
+        for compose_path in (
+            repository_root / "compose/inference.yaml",
+            deployment_directory / "compose.yaml",
+            repository_root / "compose/provider.yaml",
+            deployment_directory / "provider.yaml",
         ):
-            arguments.extend(("-f", str(path)))
+            compose_arguments.extend(("-f", str(compose_path)))
 
-        write_argv(output, arguments)
+        write_argv(argv_output_path, compose_arguments)
     elif options.action == "images":
         (rendered, output) = options.arguments
         services = json.loads(Path(rendered).read_text())["services"]

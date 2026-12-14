@@ -44,8 +44,13 @@ def prepare_entry(prediction_entry: PredictionEntry, occurrence: int, limits: Wo
     def reject(*, code: str, message: str) -> EntryResult:
         return replace(entry_outcome, rejection_code=code, message=message)
 
-    if len(prediction_entry.smiles.encode("utf-8")) > limits.max_smiles_bytes:
-        return reject(code="smiles_limit", message="The SMILES exceeds the configured byte limit.")
+    smiles_bytes = len(prediction_entry.smiles.encode("utf-8"))
+
+    if smiles_bytes > limits.max_smiles_bytes:
+        return reject(
+            code="smiles_limit",
+            message=f"Cannot prepare the SMILES: {smiles_bytes} bytes exceed the configured limit of {limits.max_smiles_bytes}.",
+        )
 
     smiles_parameters = Chem.SmilesParserParams()
     smiles_parameters.removeHs = False
@@ -56,8 +61,13 @@ def prepare_entry(prediction_entry: PredictionEntry, occurrence: int, limits: Wo
     if (source_molecule is None) or not source_molecule.GetNumAtoms():
         return reject(code="invalid_smiles", message="The SMILES does not describe a supported molecule.")
 
-    if source_molecule.GetNumAtoms() > limits.max_source_atoms:
-        return reject(code="source_atom_limit", message="The molecule exceeds the configured source atom limit.")
+    source_atom_count = source_molecule.GetNumAtoms()
+
+    if source_atom_count > limits.max_source_atoms:
+        return reject(
+            code="source_atom_limit",
+            message=f"Cannot prepare the molecule: {source_atom_count} source atoms exceed the configured limit of {limits.max_source_atoms}.",
+        )
 
     caller_atom_maps = [(atom.GetAtomMapNum() or None) for atom in source_molecule.GetAtoms()]
 
@@ -76,8 +86,13 @@ def prepare_entry(prediction_entry: PredictionEntry, occurrence: int, limits: Wo
 
     hydrogen_reduced_molecule = Chem.RemoveHs(source_molecule)
 
-    if hydrogen_reduced_molecule.GetNumAtoms() > limits.max_graph_nodes:
-        return reject(code="graph_node_limit", message="The molecular graph exceeds the configured node limit.")
+    graph_node_count = hydrogen_reduced_molecule.GetNumAtoms()
+
+    if graph_node_count > limits.max_graph_nodes:
+        return reject(
+            code="graph_node_limit",
+            message=f"Cannot prepare the molecular graph: {graph_node_count} nodes exceed the configured limit of {limits.max_graph_nodes}.",
+        )
 
     if not hydrogen_reduced_molecule.GetNumBonds():
         return reject(code="no_bonds", message="The native model requires a molecular graph with bonds.")
@@ -102,7 +117,7 @@ def prepare_entry(prediction_entry: PredictionEntry, occurrence: int, limits: Wo
         return reject(code="unsupported_features", message="The native featurizer cannot encode this molecule.")
 
     if list(features[6]) != [atom.GetAtomicNum() for atom in feature_molecule.GetAtoms()]:
-        raise RuntimeError("Native feature atoms differ from the prepared graph.")
+        raise RuntimeError(f"Cannot prepare occurrence {occurrence}: the native atomic-number sequence differs from the prepared graph.")
 
     surviving_source_indices = {atom.GetIntProp("source_index") for atom in hydrogen_reduced_molecule.GetAtoms()}
     atom_references = []
@@ -119,9 +134,9 @@ def prepare_entry(prediction_entry: PredictionEntry, occurrence: int, limits: Wo
                 atom.GetSymbol(),
                 atom.GetIsotope(),
                 [
-                    h
-                    for h in source_hydrogen_neighbors[source_atom_index]
-                    if h not in surviving_source_indices
+                    hydrogen_source_index
+                    for hydrogen_source_index in source_hydrogen_neighbors[source_atom_index]
+                    if hydrogen_source_index not in surviving_source_indices
                 ],
             )
         )
@@ -156,8 +171,13 @@ def prepare_request(
 ) -> tuple[list[Graph | EntryResult], list[Graph], dict[str, list[np.ndarray]]]:
     """Admit the full collection before positional encoding or model execution."""
 
-    if len(prediction_request.entries) > limits.max_entries:
-        raise ScientificRejection("entry_limit", "Supply a nonempty collection within the configured entry limit.")
+    entry_count = len(prediction_request.entries)
+
+    if entry_count > limits.max_entries:
+        raise ScientificRejection(
+            "entry_limit",
+            f"Cannot prepare the collection: {entry_count} entries exceed the configured limit of {limits.max_entries}.",
+        )
 
     entry_outcomes = [
         prepare_entry(entry, occurrence_index, limits)
@@ -166,13 +186,20 @@ def prepare_request(
 
     prepared_graphs = [entry for entry in entry_outcomes if isinstance(entry, Graph)]
 
-    if sum(graph.size for graph in prepared_graphs) > limits.max_total_nodes:
-        raise ScientificRejection("total_node_limit", "The collection exceeds the configured total graph node limit.")
+    total_graph_nodes = sum(graph.size for graph in prepared_graphs)
 
-    if sum((graph.size**3) for graph in prepared_graphs) > limits.max_preparation_work:
+    if total_graph_nodes > limits.max_total_nodes:
+        raise ScientificRejection(
+            "total_node_limit",
+            f"Cannot prepare the collection: {total_graph_nodes} graph nodes exceed the configured limit of {limits.max_total_nodes}.",
+        )
+
+    preparation_work = sum((graph.size**3) for graph in prepared_graphs)
+
+    if preparation_work > limits.max_preparation_work:
         raise ScientificRejection(
             "preparation_limit",
-            "The collection exceeds the configured positional encoding work limit."
+            f"Cannot prepare positional encodings: {preparation_work} work units exceed the configured limit of {limits.max_preparation_work}.",
         )
 
     # Reserve metadata and worst-case per-site JSON before dense PE or model work.
@@ -194,7 +221,10 @@ def prepare_request(
     )
 
     if reserved_result_bytes > limits.max_result_bytes:
-        raise ScientificRejection("result_limit", "The collection exceeds the configured result byte budget.")
+        raise ScientificRejection(
+            "result_limit",
+            f"Cannot admit the collection: its {reserved_result_bytes}-byte report reserve exceeds the configured limit of {limits.max_result_bytes}.",
+        )
 
     batches = {}
     padded_attention_pairs = 0
@@ -225,7 +255,7 @@ def prepare_request(
     if padded_attention_pairs > limits.max_attention_pairs:
         raise ScientificRejection(
             "attention_limit",
-            "The collection exceeds the configured padded attention work limit."
+            f"Cannot admit model execution: {padded_attention_pairs} padded attention pairs exceed the configured limit of {limits.max_attention_pairs}.",
         )
 
     return (entry_outcomes, prepared_graphs, batches)

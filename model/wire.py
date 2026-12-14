@@ -105,20 +105,41 @@ class PredictionResult:
 def require_complete_result(request: PredictionRequest, result: PredictionResult) -> None:
     """Require the typed report to account for the exact issued collection."""
 
-    if len(result.entries) != len(request.entries):
-        raise ValueError("Scientific report does not account for every input occurrence.")
+    requested_entry_count = len(request.entries)
+    reported_entry_count = len(result.entries)
 
-    for (index, (supplied, returned)) in enumerate(zip(request.entries, result.entries, strict=True)):
-        if (returned.occurrence, returned.entry_id, returned.solvent, returned.requested_nuclei) != (
-            index,
-            supplied.entry_id,
-            supplied.solvent,
-            supplied.nuclei,
+    if reported_entry_count != requested_entry_count:
+        raise ValueError(f"Cannot publish the scientific report: {reported_entry_count=} differs from {requested_entry_count=}.")
+
+    for (occurrence_index, (submitted_entry, reported_entry)) in enumerate(
+        zip(request.entries, result.entries, strict=True)
+    ):
+        expected_entry_fields = {
+            "occurrence": occurrence_index,
+            "entry_id": submitted_entry.entry_id,
+            "solvent": submitted_entry.solvent,
+            "requested_nuclei": submitted_entry.nuclei,
+        }
+
+        mismatched_fields = [
+            field_name
+            for (field_name, submitted_value) in expected_entry_fields.items()
+            if getattr(reported_entry, field_name) != submitted_value
+        ]
+
+        if mismatched_fields:
+            raise ValueError(f"Cannot publish the scientific report for {occurrence_index=}: {mismatched_fields=} differ from the submitted entry.")
+
+        if (
+            (reported_entry.status == "predicted") and
+            (
+                [
+                    outcome.nucleus
+                    for outcome in reported_entry.nuclei
+                ] != submitted_entry.nuclei
+            )
         ):
-            raise ValueError("Scientific report changed an input occurrence or its conditions.")
-
-        if (returned.status == "predicted") and ([item.nucleus for item in returned.nuclei] != supplied.nuclei):
-            raise ValueError("Scientific report does not account for every requested nucleus.")
+            raise ValueError(f"Cannot publish the scientific report: occurrence {occurrence_index} does not account for every requested nucleus.")
 
 
 @dataclass(frozen=True)
@@ -136,9 +157,11 @@ class WorkLimits:
     batch_size: int
 
     def __post_init__(self) -> None:
-        for (name, value) in vars(self).items():
-            if (type(value) is not int) or (value <= 0):
-                raise ValueError(f"Cannot configure scientific work: {name} must be a positive integer.")
+        for (limit_name, limit_value) in vars(self).items():
+            if (type(limit_value) is not int) or (limit_value <= 0):
+                raise ValueError(f"Cannot configure scientific work: {limit_name=} requires a positive integer; {limit_value=}.")
 
-        if self.max_result_bytes > 786432:
-            raise ValueError("Cannot configure scientific results: the API ceiling is 786432 bytes.")
+        scientific_result_bytes = self.max_result_bytes
+
+        if scientific_result_bytes > 786432:
+            raise ValueError(f"Cannot configure scientific results: {scientific_result_bytes=} exceeds the API ceiling of 786432 bytes.")

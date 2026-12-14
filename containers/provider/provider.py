@@ -27,13 +27,18 @@ def open_provider(
     """Validate captured scientific settings before entering the SDK host."""
     selected_checkpoints = release_document["models"]
 
-    if [item["nucleus"] for item in selected_checkpoints] != ["13C", "1H", "19F", "31P", "11B", "29Si"]:
-        raise ValueError("Cannot configure Simply2D: select the complete ordered six-nucleus release.")
+    selected_nuclei = [checkpoint["nucleus"] for checkpoint in selected_checkpoints]
+
+    if selected_nuclei != ["13C", "1H", "19F", "31P", "11B", "29Si"]:
+        raise ValueError(f"Cannot configure Simply2D with {selected_nuclei=}: select the complete ordered six-nucleus release.")
 
     limits = WorkLimits(**deployment["model"]["limits"])
 
-    if limits.max_result_bytes > deployment["execution"]["operation_policy"]["reject_encoded_result_over_bytes"]:
-        raise ValueError("Cannot configure Simply2D: scientific results exceed the execution result budget.")
+    scientific_result_bytes = limits.max_result_bytes
+    encoded_result_bytes = deployment["execution"]["operation_policy"]["reject_encoded_result_over_bytes"]
+
+    if scientific_result_bytes > encoded_result_bytes:
+        raise ValueError(f"Cannot configure Simply2D: {scientific_result_bytes=} exceeds {encoded_result_bytes=}.")
 
     worker_settings = {key: value for (key, value) in deployment["model"].items() if key != "release_file"}
     worker_settings["models"] = selected_checkpoints

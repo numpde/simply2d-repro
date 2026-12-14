@@ -19,6 +19,9 @@ def main() -> None:
 
     for checkpoint_declaration in selected_checkpoints:
         checkpoint_name = Path(checkpoint_declaration["member"]).name
+        checkpoint_path = options.directory / checkpoint_name
+        expected_checkpoint_bytes = checkpoint_declaration["bytes"]
+        expected_checkpoint_sha256 = checkpoint_declaration["sha256"]
 
         if options.action == "download":
             from acquisition_tool.adapters.public_release import fetch_sized_artifact
@@ -34,18 +37,22 @@ def main() -> None:
 
             # Public artifacts must be readable by the unprivileged inference UID.
             # Only the acquisition owner can write the directory or resume partials.
-            (options.directory / checkpoint_name).chmod(0o444)
+            checkpoint_path.chmod(0o444)
 
             options.directory.chmod(0o755)
 
-        with (options.directory / checkpoint_name).open("rb") as checkpoint_file:
-            if checkpoint_file.seek(0, 2) != checkpoint_declaration["bytes"]:
-                raise ValueError(f"Cannot verify {checkpoint_name}: checkpoint size differs from the release.")
+        with checkpoint_path.open("rb") as checkpoint_file:
+            checkpoint_bytes = checkpoint_file.seek(0, 2)
+
+            if checkpoint_bytes != expected_checkpoint_bytes:
+                raise ValueError(f"Cannot verify {checkpoint_path=!s}: {checkpoint_bytes=} differs from {expected_checkpoint_bytes=}.")
 
             checkpoint_file.seek(0)
 
-            if hashlib.file_digest(checkpoint_file, "sha256").hexdigest() != checkpoint_declaration["sha256"]:
-                raise ValueError(f"Cannot verify {checkpoint_name}: checkpoint SHA-256 differs from the release.")
+            checkpoint_sha256 = hashlib.file_digest(checkpoint_file, "sha256").hexdigest()
+
+            if checkpoint_sha256 != expected_checkpoint_sha256:
+                raise ValueError(f"Cannot verify {checkpoint_path=!s}: {checkpoint_sha256=} differs from {expected_checkpoint_sha256=}.")
 
         print(f"Verified {checkpoint_declaration['nucleus']}: {checkpoint_name}", flush=True)
 
