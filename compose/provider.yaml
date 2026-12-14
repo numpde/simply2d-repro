@@ -1,0 +1,61 @@
+# Run the provider that accepts API Jobs and sends back their results.
+# API requests and result delivery travel through shared local sockets.
+# API requests use the shared proxy socket; typed jobs need no interpreter.
+# Deployment files supply this provider's configuration, API trust and credentials.
+services:
+  provider:
+    labels:
+      io.nmr-provider-tools.status: '{"provider":{"config":"/config/provider.toml"}}'
+    extends:
+      file: compose/images.yaml
+      service: provider
+    build: !reset null
+    platform: linux/amd64
+    command:
+    - --config
+    - /config/provider.toml
+    depends_on:
+      worker:
+        condition: service_started
+    logging:
+      driver: local
+      options:
+        max-size: 10m
+        max-file: '3'
+        compress: 'true'
+    init: true
+    stop_signal: SIGINT
+    stop_grace_period: 90s
+    network_mode: none
+    read_only: true
+    cap_drop:
+    - ALL
+    security_opt:
+    - no-new-privileges:true
+    environment:
+      PROVIDER_CORE_IN_CONTAINER: '1'
+    tmpfs:
+    - /tmp:rw,nosuid,nodev,noexec,size=64m
+    configs:
+    - source: deployment_provider
+      target: /config/provider.toml
+    - source: scientific_release
+      target: /config/release.toml
+    volumes:
+    - runner:/run/runner:ro
+    - provider-lifetime:/run/provider-lifetime
+    - type: volume
+      source: api-proxy
+      target: /run/nmr-api-proxy
+      read_only: true
+      volume:
+        nocopy: true
+    - type: volume
+      source: api-outbox
+      target: /run/nmr-api-outbox
+      read_only: true
+      volume:
+        nocopy: true
+    pull_policy: never
+volumes:
+  provider-lifetime: {}

@@ -1,0 +1,131 @@
+# Localhost NMR API deployment for provider:simply2d-fw-a.
+
+[logging]
+level = "WARNING"
+
+[logging.namespaces]
+application = "INFO"
+binding = "INFO"
+simply2d = "INFO"
+provider_core = "INFO"
+
+# Use the SDK's destination-category defaults for newly captured operations.
+[diagnostics]
+
+[offering]
+analysis_kind = "nmr_from_smiles"
+
+[runner]
+role = "simply2d"
+socket = "/run/runner/runner.sock"
+lease_file = "/run/runner/.owner-session.lock"
+startup_seconds = 30
+retirement_seconds = 30
+
+[model]
+release_file = "/config/release.toml"
+directory = "/checkpoints"
+# CPU qualification first; CUDA requires a separately qualified device grant.
+device = "cpu"
+
+[model.limits]
+max_entries = 32
+max_smiles_bytes = 4096
+max_source_atoms = 128
+max_graph_nodes = 128
+max_total_nodes = 1024
+max_preparation_work = 8388608
+max_attention_pairs = 1048576
+max_result_bytes = 786432
+batch_size = 8
+
+[execution]
+backend = "process"
+
+[execution.host]
+input_bytes = 65536
+result_bytes = 786432
+state_values = 1
+progress_records = 1
+initialization_seconds = 120
+retirement_seconds = 30
+control_exchange_seconds = 2.0
+
+[execution.operation_policy]
+queue_stop_request_seconds = 5
+# The execution allowance covers initialization, decoding, the collection
+# and result encoding. Grace starts at the first stop request, including
+# cancellation; expiry starts owned-worker retirement. Cleanup has its own budget.
+execution_stop_request_seconds = 240
+execution_stop_grace_seconds = 10
+cleanup_overdue_flag_seconds = 30
+reject_encoded_input_over_bytes = 65536
+reject_encoded_result_over_bytes = 786432
+
+# Only confirmed admission refusals may retry; scientific work is never replayed.
+# Delivery retries retain the original result and do not rerun science.
+[execution.error_policy]
+max_attempts = 3
+backoff_initial_seconds = 0.1
+backoff_max_seconds = 1
+retry_admission_codes = ["capacity", "unavailable"]
+retry_scientific_failures = false
+total_seconds = 300
+
+# SDK admission accounts for the model operation. Compose enforces container limits.
+[[execution.resource_requirement]]
+kind = "cpu"
+amount = 1
+unit = "thread"
+selector = "generic"
+exclusive = false
+
+[api]
+origin = "https://nmr.localhost:10443"
+profile = "dev-local"
+topology = "dev-local"
+provider_ref = "provider:simply2d-fw-a"
+credential_file = "/run/credentials/credential.json"
+ca_file = "/run/config/api-ca.pem"
+exchange_seconds = 30
+retirement_seconds = 10
+
+[shared]
+project = "nmr-api-delivery"
+gid = 1000
+
+[service]
+lifetime_directory = "/run/provider-lifetime"
+maximum_terminal_bytes = 1048576
+maximum_preparations = 2
+allowed_job_states = ["open"]
+
+# Reserve before START; slow science, retirement or delivery retains its claim.
+[service.limits]
+maximum_attempts = 4
+maximum_control_bytes = 524288
+maximum_pending_terminal_bytes = 4194304
+maximum_input_bytes = 262144
+
+[service.policy]
+feed_seconds = 5
+hello_seconds = 3600
+observation_seconds = 1
+drain_retry_seconds = 30
+settle_seconds = 10
+start_window_seconds = 90
+start_maximum_replays = 1
+discovery_page_size = 50
+
+[service.delivery_retry]
+initial_seconds = 5
+max_seconds = 30
+
+[service.observation_recovery]
+gap_seconds = 90
+backoff_max_seconds = 30
+
+[service.condition_recovery]
+window_seconds = 90
+backoff_max_seconds = 30
+

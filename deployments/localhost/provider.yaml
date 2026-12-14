@@ -1,0 +1,38 @@
+services:
+  provider:
+    # Read the canonical local copies directly; no startup copy or secret volume.
+    volumes:
+    - type: bind
+      source: deployments/localhost/config
+      target: /config
+      read_only: true
+      bind:
+        create_host_path: false
+    - type: bind
+      source: /home/ra/.local/share/nmr/credentials/nmr.localhost/dev-local/simply2d-fw-a/credential.json
+      target: /run/credentials/credential.json
+      read_only: true
+      bind:
+        create_host_path: false
+    configs: !override
+    - source: localhost_api_ca
+      target: /run/config/api-ca.pem
+    - source: scientific_release
+      target: /config/release.toml
+    cpus: 1
+    mem_limit: 512m
+    memswap_limit: 512m
+    pids_limit: 32
+    group_add:
+    - '1000'
+configs:
+  localhost_api_ca:
+    file: secrets/localhost/api-ca.pem
+
+volumes:
+  api-proxy:
+    external: true
+    name: nmr-api-delivery-proxy-socket
+  api-outbox:
+    external: true
+    name: nmr-api-delivery-outbox-socket
