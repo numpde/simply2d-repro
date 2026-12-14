@@ -8,21 +8,25 @@ Nucleus = Literal["13C", "1H", "19F", "31P", "11B", "29Si"]
 
 @dataclass(frozen=True)
 class PredictionEntry:
+    """One submitted structure with independent requested nuclei and conditions."""
+
     smiles: str
     nuclei: list[Nucleus]
     solvent: str | None = None
     entry_id: str | None = None
 
-    def __post_init__(self):
+    def __post_init__(self) -> None:
         if (not self.nuclei) or (len(set(self.nuclei)) != len(self.nuclei)):
             raise ValueError("Select at least one nucleus, without repeated selections.")
 
 
 @dataclass(frozen=True)
 class PredictionRequest:
+    """An ordered collection whose duplicate structures remain separate inputs."""
+
     entries: list[PredictionEntry]
 
-    def __post_init__(self):
+    def __post_init__(self) -> None:
         if not self.entries:
             raise ValueError("Supply at least one molecular entry.")
 
@@ -41,6 +45,8 @@ class AtomReference:
 
 @dataclass(frozen=True)
 class SitePrediction:
+    """A carbon atom shift, attached-proton mean or heteronuclear group mean."""
+
     kind: Literal["atom", "attached_proton_mean", "symmetry_group"]
     atom_refs: list[int]
     shift_ppm: float
@@ -49,6 +55,8 @@ class SitePrediction:
 
 @dataclass(frozen=True)
 class NucleusResult:
+    """Account for one requested nucleus, including absent or nonfinite sites."""
+
     nucleus: Nucleus
     status: Literal["predicted", "no_eligible_sites", "model_failed"]
     sites: list[SitePrediction] = field(default_factory=list)
@@ -57,6 +65,8 @@ class NucleusResult:
 
 @dataclass(frozen=True)
 class EntryResult:
+    """Retain one occurrence's conditions, correspondence and scoped outcomes."""
+
     occurrence: int
     entry_id: str | None
     requested_nuclei: list[Nucleus]
@@ -73,6 +83,8 @@ class EntryResult:
 
 @dataclass(frozen=True)
 class ModelIdentity:
+    """Identify verified weights and the conditioning and precision actually used."""
+
     nucleus: Nucleus
     member: str
     sha256: str
@@ -82,6 +94,8 @@ class ModelIdentity:
 
 @dataclass(frozen=True)
 class PredictionResult:
+    """Return the complete collection with loaded-model and runtime provenance."""
+
     schema_id: str
     models: list[ModelIdentity]
     runtime: dict[str, str]
@@ -89,7 +103,7 @@ class PredictionResult:
 
 
 def require_complete_result(request: PredictionRequest, result: PredictionResult) -> None:
-    """A typed report must still account for the exact collection that was issued."""
+    """Require the typed report to account for the exact issued collection."""
 
     if len(result.entries) != len(request.entries):
         raise ValueError("Scientific report does not account for every input occurrence.")
@@ -121,7 +135,7 @@ class WorkLimits:
     max_result_bytes: int
     batch_size: int
 
-    def __post_init__(self):
+    def __post_init__(self) -> None:
         for (name, value) in vars(self).items():
             if (type(value) is not int) or (value <= 0):
                 raise ValueError(f"Cannot configure scientific work: {name} must be a positive integer.")

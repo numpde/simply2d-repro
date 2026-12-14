@@ -2,14 +2,14 @@
 
 from dataclasses import replace
 
-from session_cases import SessionCase
 from application import Session
 from provider_core.analysis import AnalysisFailure, AnalysisOutcomeUnresolved
 from provider_core.contribution_errors import ScientificRejection
+from session_cases import SessionCase
 
 
 class SessionBoundaryTests(SessionCase):
-    async def test_malformed_structured_fields_are_rejected_before_science(self):
+    async def test_malformed_structured_fields_are_rejected_before_science(self) -> None:
         for entry in (
             {"smiles": "CC", "nuclei": ["15N"]},
             {"smiles": 12, "nuclei": ["13C"]},
@@ -21,13 +21,13 @@ class SessionBoundaryTests(SessionCase):
                 self.assertIsInstance(outcome, AnalysisFailure)
                 self.provider.inference.assert_not_awaited()
 
-    async def test_empty_collection_is_a_typed_input_refusal_before_science(self):
+    async def test_empty_collection_is_a_typed_input_refusal_before_science(self) -> None:
         outcome = await self.prepare({"entries": []})
 
         self.assertIsInstance(outcome, AnalysisFailure)
         self.provider.inference.assert_not_awaited()
 
-    async def test_empty_or_repeated_nucleus_selection_is_refused_before_science(self):
+    async def test_empty_or_repeated_nucleus_selection_is_refused_before_science(self) -> None:
         for nuclei in ([], ["13C", "13C"]):
             with self.subTest(nuclei=nuclei):
                 outcome = await self.prepare({"entries": [{"smiles": "CC", "nuclei": nuclei}]})
@@ -35,7 +35,7 @@ class SessionBoundaryTests(SessionCase):
                 self.assertIsInstance(outcome, AnalysisFailure)
                 self.provider.inference.assert_not_awaited()
 
-    async def test_foreign_preparation_cannot_dispatch_science(self):
+    async def test_foreign_preparation_cannot_dispatch_science(self) -> None:
         prepared = await self.prepared()
         other = Session(self.provider, load_reporting=lambda: self.reporting)
 
@@ -46,7 +46,7 @@ class SessionBoundaryTests(SessionCase):
 
         self.provider.inference.assert_not_awaited()
 
-    async def test_preparation_is_single_use_including_after_uncertain_execution(self):
+    async def test_preparation_is_single_use_including_after_uncertain_execution(self) -> None:
         prepared = await self.prepared()
         failure = RuntimeError("worker disappeared after dispatch")
         self.provider.inference.side_effect = failure
@@ -61,7 +61,7 @@ class SessionBoundaryTests(SessionCase):
 
         self.provider.inference.assert_awaited_once()
 
-    async def test_retired_preparation_cannot_dispatch_science(self):
+    async def test_retired_preparation_cannot_dispatch_science(self) -> None:
         prepared = await self.prepared()
 
         await self.session.retire()
@@ -71,7 +71,7 @@ class SessionBoundaryTests(SessionCase):
 
         self.provider.inference.assert_not_awaited()
 
-    async def test_known_scientific_refusal_keeps_its_settled_failure_meaning(self):
+    async def test_known_scientific_refusal_keeps_its_settled_failure_meaning(self) -> None:
         prepared = await self.prepared()
 
         self.provider.inference.side_effect = ScientificRejection(
@@ -84,7 +84,7 @@ class SessionBoundaryTests(SessionCase):
         self.assertIsInstance(outcome, AnalysisFailure)
         self.provider.inference.assert_awaited_once()
 
-    async def test_incomplete_or_misindexed_worker_envelope_cannot_be_published(self):
+    async def test_incomplete_or_misindexed_worker_envelope_cannot_be_published(self) -> None:
         entry = self.result.entries[0]
 
         malformed = [

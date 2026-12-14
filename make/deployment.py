@@ -2,13 +2,14 @@
 
 import argparse
 import json
-from pathlib import Path
 import re
+from pathlib import Path
 
 from hub.deployment import observed_service_images, service_probe, write_argv
 
 
-def main():
+def main() -> None:
+    """Project declared topology and preflight grants without managing effects."""
     parser = argparse.ArgumentParser()
 
     parser.add_argument("action", choices=("compose-argv", "images", "config-probe"))

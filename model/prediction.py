@@ -1,26 +1,25 @@
-"""The released six scientific routes, using native tensors and model classes."""
+"""Execute six native routes without shadowing the upstream prediction CLI."""
 
+import json
+import platform
 from contextlib import nullcontext
 from dataclasses import asdict, replace
-import json
 from pathlib import Path
-import platform
 
 import numpy as np
 import torch
-from rdkit import rdBase
+from input import Graph, native_store, prepare_request
 from provider_core.contribution_errors import ScientificRejection
 from provider_core.verified_file import open_verified_file
-
-from input import Graph, native_store, prepare_request
+from rdkit import rdBase
 from simply2d.graphgps_het import GraphGPS, collate
-from wire import ModelIdentity, NucleusResult, PredictionResult, SitePrediction
+from wire import ModelIdentity, Nucleus, NucleusResult, PredictionRequest, PredictionResult, SitePrediction, WorkLimits
 
 
 class Predictor:
     """Retain partial allocations before loading, so SDK retirement can close them."""
 
-    def __init__(self, *, models, directory, device, limits):
+    def __init__(self, *, models: list[dict], directory: str | Path, device: str, limits: WorkLimits) -> None:
         self.selection = models
         self.directory = Path(directory)
         self.device = device
@@ -28,7 +27,9 @@ class Predictor:
         self.loaded = {}
         self.identities = []
 
-    def load(self):
+    def load(self) -> None:
+        """Verify and initialize each independently selected checkpoint once."""
+
         if self.device not in ("cpu", "cuda"):
             raise ValueError("Cannot load Simply2D: device must be cpu or cuda.")
 
@@ -38,30 +39,33 @@ class Predictor:
         torch.set_num_threads(2)
 
         for declaration in self.selection:
-            path = self.directory / Path(declaration["member"]).name
+            checkpoint_path = self.directory / Path(declaration["member"]).name
 
-            with open_verified_file(source_file_path=path, expected_sha256=declaration["sha256"]) as source:
-                checkpoint = torch.load(source, map_location="cpu", weights_only=True)
+            with open_verified_file(
+                source_file_path=checkpoint_path,
+                expected_sha256=declaration["sha256"]
+            ) as verified_checkpoint:
+                checkpoint = torch.load(verified_checkpoint, map_location="cpu", weights_only=True)
 
-            dims = dict(checkpoint["dims"])
+            model_dimensions = dict(checkpoint["dims"])
 
             for key in ("solvent", "dist3d", "topicity"):
-                dims.pop(key, None)
+                model_dimensions.pop(key, None)
 
             solvent = ("solv_emb.weight" in checkpoint["model"])
 
             if checkpoint.get("arch") == "pagtn":
                 from simply2d.pagtn_solv import PagtnSolv
 
-                dims.pop("hetero", None)
-                model = PagtnSolv(**dims, solvent=solvent)
+                model_dimensions.pop("hetero", None)
+                model = PagtnSolv(**model_dimensions, solvent=solvent)
             else:
-                model = GraphGPS(**dims, solvent=solvent)
+                model = GraphGPS(**model_dimensions, solvent=solvent)
 
             # Retain before state loading or device transfer can fail.
-            loaded = {"model": model, "head": None, "checkpoint": checkpoint, "solvent": solvent}
+            loaded_model = {"model": model, "head": None, "checkpoint": checkpoint, "solvent": solvent}
 
-            self.loaded[declaration["nucleus"]] = loaded
+            self.loaded[declaration["nucleus"]] = loaded_model
 
             model.load_state_dict(checkpoint["model"])
             model.to(self.device).eval()
@@ -69,14 +73,14 @@ class Predictor:
             if declaration["route"] != "carbon":
                 # This is the published make_head layout, independent of training/CLI imports.
                 head = torch.nn.Sequential(
-                    torch.nn.Linear(dims["hid"], dims["pred_hid"]),
+                    torch.nn.Linear(model_dimensions["hid"], model_dimensions["pred_hid"]),
                     torch.nn.GELU(),
-                    torch.nn.Linear(dims["pred_hid"], dims["pred_hid"]),
+                    torch.nn.Linear(model_dimensions["pred_hid"], model_dimensions["pred_hid"]),
                     torch.nn.GELU(),
-                    torch.nn.Linear(dims["pred_hid"], 1),
+                    torch.nn.Linear(model_dimensions["pred_hid"], 1),
                 )
 
-                loaded["head"] = head
+                loaded_model["head"] = head
 
                 head.load_state_dict(checkpoint["head"])
                 head.to(self.device).eval()
@@ -87,11 +91,14 @@ class Predictor:
                 ModelIdentity(declaration["nucleus"], declaration["member"], declaration["sha256"], solvent, precision)
             )
 
-    def close(self):
+    def close(self) -> None:
+        """Release every retained model and its checkpoint tensors."""
         self.loaded.clear()
         self.identities.clear()
 
-    def identity(self):
+    def identity(self) -> dict[str, str]:
+        """Report the interpreter, libraries and device actually executing science."""
+
         return {
             "python": platform.python_version(),
             "torch": torch.__version__,
@@ -100,23 +107,29 @@ class Predictor:
             "cuda_runtime": str(torch.version.cuda),
         }
 
-    def predict(self, request):
-        (entries, graphs, batches) = prepare_request(request, self.limits)
-        reports = {id(graph): {} for graph in graphs}
+    def predict(self, prediction_request: PredictionRequest) -> PredictionResult:
+        """Execute admitted graph batches and restore original occurrence order."""
+        (entries, prepared_graphs, batches) = prepare_request(prediction_request, self.limits)
+        reports = {id(graph): {} for graph in prepared_graphs}
 
-        if graphs:
-            (store, pe) = native_store(graphs, self.device)
+        if prepared_graphs:
+            (store, positional_encodings) = native_store(prepared_graphs, self.device)
 
             with torch.inference_mode():
                 for declaration in self.selection:
                     (nucleus, route) = (declaration["nucleus"], declaration["route"])
-                    loaded = self.loaded[nucleus]
-                    (model, head, checkpoint) = (loaded["model"], loaded["head"], loaded["checkpoint"])
+                    loaded_model = self.loaded[nucleus]
 
-                    for gids in batches[nucleus]:
-                        batch = collate(store, pe, gids, self.device)
+                    (model, head, checkpoint) = (
+                        loaded_model["model"],
+                        loaded_model["head"],
+                        loaded_model["checkpoint"],
+                    )
 
-                        args = tuple(
+                    for graph_ids in batches[nucleus]:
+                        batch = collate(store, positional_encodings, graph_ids, self.device)
+
+                        graph_inputs = tuple(
                             batch[key]
                             for key in (
                                 "nf",
@@ -133,10 +146,10 @@ class Predictor:
                             )
                         )
 
-                        solvent = batch.get("solvent") if loaded["solvent"] else None
+                        solvent = batch.get("solvent") if loaded_model["solvent"] else None
 
                         if route == "carbon":
-                            values = model(*args, solvent=solvent).float().reshape(-1)
+                            values = model(*graph_inputs, solvent=solvent).float().reshape(-1)
                             values = values * checkpoint["y_std"] + checkpoint["y_mean"]
                         else:
                             precision = (
@@ -146,7 +159,7 @@ class Predictor:
                             )
 
                             with precision:
-                                encoded = model.encode(*args, solvent=solvent)
+                                encoded = model.encode(*graph_inputs, solvent=solvent)
 
                             # Native heteronuclear heads run outside bf16 autocast.
                             values = head(encoded.float()).float().reshape(-1)
@@ -155,13 +168,13 @@ class Predictor:
 
                         values = values.cpu().numpy().astype(np.float32)
 
-                        if values.shape != (sum(graphs[i].size for i in gids),):
+                        if values.shape != (sum(prepared_graphs[graph_index].size for graph_index in graph_ids),):
                             raise RuntimeError("Native model output does not contain exactly one value per graph node.")
 
                         offset = 0
 
-                        for gid in gids:
-                            graph = graphs[gid]
+                        for graph_index in graph_ids:
+                            graph = prepared_graphs[graph_index]
 
                             reports[id(graph)][nucleus] = site_report(
                                 graph,
@@ -175,8 +188,8 @@ class Predictor:
         results = [
             (
                 replace(entry.result, nuclei=[
-                    reports[id(entry)][n]
-                    for n in entry.result.requested_nuclei
+                    reports[id(entry)][nucleus]
+                    for nucleus in entry.result.requested_nuclei
                 ])
                 if isinstance(entry, Graph)
                 else entry
@@ -198,19 +211,20 @@ class Predictor:
         return result
 
 
-def site_report(graph, nucleus, route, values):
-    element = {"13C": "C", "19F": "F", "31P": "P", "11B": "B", "29Si": "Si"}.get(nucleus)
+def site_report(graph: Graph, nucleus: Nucleus, route: str, node_shifts: np.ndarray) -> NucleusResult:
+    """Select and reduce native outputs according to this nucleus's site meaning."""
+    target_element = {"13C": "C", "19F": "F", "31P": "P", "11B": "B", "29Si": "Si"}.get(nucleus)
 
-    selected = [
-        i
-        for (i, atom) in enumerate(graph.result.atoms)
-        if (graph.hydrogen_counts[i] > 0 if nucleus == "1H" else atom.element == element)
+    eligible_atom_indices = [
+        atom_index
+        for (atom_index, atom) in enumerate(graph.result.atoms)
+        if (graph.hydrogen_counts[atom_index] > 0 if nucleus == "1H" else atom.element == target_element)
     ]
 
-    if not selected:
+    if not eligible_atom_indices:
         return NucleusResult(nucleus, "no_eligible_sites")
 
-    if not np.isfinite(values[selected]).all():
+    if not np.isfinite(node_shifts[eligible_atom_indices]).all():
         return NucleusResult(
             nucleus,
             "model_failed",
@@ -220,21 +234,25 @@ def site_report(graph, nucleus, route, values):
     if route == "symmetry_group":
         groups = [
             [
-                i
-                for i in selected
-                if graph.ranks[i] == rank
+                atom_index
+                for atom_index in eligible_atom_indices
+                if graph.ranks[atom_index] == rank
             ]
             for rank in sorted({
-                graph.ranks[i]
-                for i in selected
+                graph.ranks[atom_index]
+                for atom_index in eligible_atom_indices
             })
         ]
 
         sites = [
-            SitePrediction("symmetry_group", [
-                (i + 1)
-                for i in group
-            ], float(values[group].mean()))
+            SitePrediction(
+                "symmetry_group",
+                [
+                    (atom_index + 1)
+                    for atom_index in group
+                ],
+                float(node_shifts[group].mean())
+            )
             for group in groups
         ]
 
@@ -244,11 +262,11 @@ def site_report(graph, nucleus, route, values):
         sites = [
             SitePrediction(
                 "attached_proton_mean" if nucleus == "1H" else "atom",
-                [i + 1],
-                float(values[i]),
-                graph.hydrogen_counts[i] if nucleus == "1H" else None,
+                [atom_index + 1],
+                float(node_shifts[atom_index]),
+                graph.hydrogen_counts[atom_index] if nucleus == "1H" else None,
             )
-            for i in selected
+            for atom_index in eligible_atom_indices
         ]
 
     return NucleusResult(nucleus, "predicted", sites)

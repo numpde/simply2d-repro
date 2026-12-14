@@ -1,136 +1,143 @@
 """Occurrence-preserving graphs for the unchanged native featurizer and collator."""
 
-from dataclasses import dataclass
 import json
+from dataclasses import asdict, dataclass, replace
 from types import SimpleNamespace
 
 import numpy as np
 import torch
-from rdkit import Chem, rdBase
 from provider_core.contribution_errors import ScientificRejection
-
-from wire import AtomReference, EntryResult, PredictionRequest, WorkLimits
+from rdkit import Chem, rdBase
 from simply2d import rdkit_cip_dump, solvents
 from simply2d.build_pe_sidecar import _rwse_and_spd
+from wire import AtomReference, EntryResult, PredictionEntry, PredictionRequest, WorkLimits
 
 
 @dataclass
 class Graph:
+    """Carry one prepared occurrence into unchanged native collation."""
+
     result: EntryResult
-    molecule: object
+    molecule: Chem.Mol
     features: tuple
     hydrogen_counts: list[int]
     ranks: list[int]
 
     @property
-    def size(self):
+    def size(self) -> int:
+        """Return the prepared node count used by admission and model unpacking."""
+
         return len(self.result.atoms)
 
 
-def prepare_entry(entry, occurrence, limits):
-    result = EntryResult(occurrence, entry.entry_id, entry.nuclei, entry.solvent, "rejected")
+def prepare_entry(prediction_entry: PredictionEntry, occurrence: int, limits: WorkLimits) -> Graph | EntryResult:
+    """Prepare one occurrence while preserving source atoms through H removal."""
 
-    def reject(code, message):
-        from dataclasses import replace
+    entry_outcome = EntryResult(
+        occurrence,
+        prediction_entry.entry_id,
+        prediction_entry.nuclei,
+        prediction_entry.solvent,
+        "rejected"
+    )
 
-        return replace(result, rejection_code=code, message=message)
+    def reject(*, code: str, message: str) -> EntryResult:
+        return replace(entry_outcome, rejection_code=code, message=message)
 
-    if (not entry.nuclei) or (len(set(entry.nuclei)) != len(entry.nuclei)):
-        return reject("invalid_nuclei", "Select each requested nucleus once, with at least one nucleus.")
+    if len(prediction_entry.smiles.encode("utf-8")) > limits.max_smiles_bytes:
+        return reject(code="smiles_limit", message="The SMILES exceeds the configured byte limit.")
 
-    if len(entry.smiles.encode("utf-8")) > limits.max_smiles_bytes:
-        return reject("smiles_limit", "The SMILES exceeds the configured byte limit.")
-
-    parameters = Chem.SmilesParserParams()
-    parameters.removeHs = False
+    smiles_parameters = Chem.SmilesParserParams()
+    smiles_parameters.removeHs = False
 
     with rdBase.BlockLogs():
-        source = Chem.MolFromSmiles(entry.smiles, parameters)
+        source_molecule = Chem.MolFromSmiles(prediction_entry.smiles, smiles_parameters)
 
-    if (source is None) or not source.GetNumAtoms():
-        return reject("invalid_smiles", "The SMILES does not describe a supported molecule.")
+    if (source_molecule is None) or not source_molecule.GetNumAtoms():
+        return reject(code="invalid_smiles", message="The SMILES does not describe a supported molecule.")
 
-    if source.GetNumAtoms() > limits.max_source_atoms:
-        return reject("source_atom_limit", "The molecule exceeds the configured source atom limit.")
+    if source_molecule.GetNumAtoms() > limits.max_source_atoms:
+        return reject(code="source_atom_limit", message="The molecule exceeds the configured source atom limit.")
 
-    original_maps = [(atom.GetAtomMapNum() or None) for atom in source.GetAtoms()]
+    caller_atom_maps = [(atom.GetAtomMapNum() or None) for atom in source_molecule.GetAtoms()]
 
-    attached = {
+    source_hydrogen_neighbors = {
         atom.GetIdx(): [
             neighbor.GetIdx()
             for neighbor in atom.GetNeighbors()
             if neighbor.GetAtomicNum() == 1
         ]
-        for atom in source.GetAtoms()
+        for atom in source_molecule.GetAtoms()
     }
 
-    for atom in source.GetAtoms():
+    for atom in source_molecule.GetAtoms():
         atom.SetIntProp("source_index", atom.GetIdx())
         atom.SetAtomMapNum(0)
 
-    molecule = Chem.RemoveHs(source)
+    hydrogen_reduced_molecule = Chem.RemoveHs(source_molecule)
 
-    if molecule.GetNumAtoms() > limits.max_graph_nodes:
-        return reject("graph_node_limit", "The molecular graph exceeds the configured node limit.")
+    if hydrogen_reduced_molecule.GetNumAtoms() > limits.max_graph_nodes:
+        return reject(code="graph_node_limit", message="The molecular graph exceeds the configured node limit.")
 
-    if not molecule.GetNumBonds():
-        return reject("no_bonds", "The native model requires a molecular graph with bonds.")
+    if not hydrogen_reduced_molecule.GetNumBonds():
+        return reject(code="no_bonds", message="The native model requires a molecular graph with bonds.")
 
     # Noncanonical serialization preserves the parseable graph while exposing the
     # exact output traversal. Caller map numbers never influence scientific features.
-    smiles = Chem.MolToSmiles(molecule, canonical=False)
+    smiles = Chem.MolToSmiles(hydrogen_reduced_molecule, canonical=False)
 
-    order = list(molecule.GetPropsAsDict(True, True)["_smilesAtomOutputOrder"])
-    graph = Chem.RemoveHs(Chem.MolFromSmiles(smiles))
+    smiles_atom_order = list(hydrogen_reduced_molecule.GetPropsAsDict(True, True)["_smilesAtomOutputOrder"])
+    feature_molecule = Chem.RemoveHs(Chem.MolFromSmiles(smiles))
 
-    if graph.GetNumAtoms() != len(order):
-        return reject("atom_correspondence", "Hydrogen removal cannot preserve this molecule's atom correspondence.")
+    if feature_molecule.GetNumAtoms() != len(smiles_atom_order):
+        return reject(
+            code="atom_correspondence",
+            message="Hydrogen removal cannot preserve this molecule's atom correspondence."
+        )
 
     rdkit_cip_dump._init("canonical")
     features = rdkit_cip_dump.featurize(smiles)
 
     if features[0] != 0:
-        return reject("unsupported_features", "The native featurizer cannot encode this molecule.")
+        return reject(code="unsupported_features", message="The native featurizer cannot encode this molecule.")
 
-    if list(features[6]) != [atom.GetAtomicNum() for atom in graph.GetAtoms()]:
+    if list(features[6]) != [atom.GetAtomicNum() for atom in feature_molecule.GetAtoms()]:
         raise RuntimeError("Native feature atoms differ from the prepared graph.")
 
-    surviving = {atom.GetIntProp("source_index") for atom in molecule.GetAtoms()}
-    atoms = []
+    surviving_source_indices = {atom.GetIntProp("source_index") for atom in hydrogen_reduced_molecule.GetAtoms()}
+    atom_references = []
 
-    for (index, old_index) in enumerate(order):
-        original = molecule.GetAtomWithIdx(old_index).GetIntProp("source_index")
-        atom = graph.GetAtomWithIdx(index)
+    for (graph_atom_index, molecule_atom_index) in enumerate(smiles_atom_order):
+        source_atom_index = hydrogen_reduced_molecule.GetAtomWithIdx(molecule_atom_index).GetIntProp("source_index")
+        atom = feature_molecule.GetAtomWithIdx(graph_atom_index)
 
-        atoms.append(
+        atom_references.append(
             AtomReference(
-                index + 1,
-                original,
-                original_maps[original],
+                graph_atom_index + 1,
+                source_atom_index,
+                caller_atom_maps[source_atom_index],
                 atom.GetSymbol(),
                 atom.GetIsotope(),
                 [
                     h
-                    for h in attached[original]
-                    if h not in surviving
+                    for h in source_hydrogen_neighbors[source_atom_index]
+                    if h not in surviving_source_indices
                 ],
             )
         )
 
-    ranks = list(Chem.CanonicalRankAtoms(graph, breakTies=False))
-    hydrogen_counts = [atom.GetTotalNumHs() for atom in graph.GetAtoms()]
+    ranks = list(Chem.CanonicalRankAtoms(feature_molecule, breakTies=False))
+    hydrogen_counts = [atom.GetTotalNumHs() for atom in feature_molecule.GetAtoms()]
 
-    for (index, atom) in enumerate(graph.GetAtoms()):
-        atom.SetAtomMapNum(index + 1)
+    for (graph_atom_index, atom) in enumerate(feature_molecule.GetAtoms()):
+        atom.SetAtomMapNum(graph_atom_index + 1)
 
-    from dataclasses import replace
-
-    result = replace(
-        result,
+    entry_outcome = replace(
+        entry_outcome,
         status="predicted",
-        normalized_solvent=solvents.normalize(entry.solvent),
-        mapped_smiles=Chem.MolToSmiles(graph, canonical=False),
-        atoms=atoms,
+        normalized_solvent=solvents.normalize(prediction_entry.solvent),
+        mapped_smiles=Chem.MolToSmiles(feature_molecule, canonical=False),
+        atoms=atom_references,
         limitations=[
             "1H values are attached-proton means, not resolved proton assignments.",
             "Heteronuclear values average symmetry-equivalent target atoms.",
@@ -138,108 +145,144 @@ def prepare_entry(entry, occurrence, limits):
     )
 
     if features[-1]:
-        result.limitations.append("Native CIP assignment did not finish; stereo bits remain zero.")
+        entry_outcome.limitations.append("Native CIP assignment did not finish; stereo bits remain zero.")
 
-    return Graph(result, graph, features, hydrogen_counts, ranks)
+    return Graph(entry_outcome, feature_molecule, features, hydrogen_counts, ranks)
 
 
-def prepare_request(request: PredictionRequest, limits: WorkLimits):
-    if (not request.entries) or (len(request.entries) > limits.max_entries):
+def prepare_request(
+    prediction_request: PredictionRequest,
+    limits: WorkLimits,
+) -> tuple[list[Graph | EntryResult], list[Graph], dict[str, list[np.ndarray]]]:
+    """Admit the full collection before positional encoding or model execution."""
+
+    if len(prediction_request.entries) > limits.max_entries:
         raise ScientificRejection("entry_limit", "Supply a nonempty collection within the configured entry limit.")
 
-    entries = [prepare_entry(entry, index, limits) for (index, entry) in enumerate(request.entries)]
-    graphs = [entry for entry in entries if isinstance(entry, Graph)]
+    entry_outcomes = [
+        prepare_entry(entry, occurrence_index, limits)
+        for (occurrence_index, entry) in enumerate(prediction_request.entries)
+    ]
 
-    if sum(graph.size for graph in graphs) > limits.max_total_nodes:
+    prepared_graphs = [entry for entry in entry_outcomes if isinstance(entry, Graph)]
+
+    if sum(graph.size for graph in prepared_graphs) > limits.max_total_nodes:
         raise ScientificRejection("total_node_limit", "The collection exceeds the configured total graph node limit.")
 
-    if sum((graph.size**3) for graph in graphs) > limits.max_preparation_work:
+    if sum((graph.size**3) for graph in prepared_graphs) > limits.max_preparation_work:
         raise ScientificRejection(
             "preparation_limit",
             "The collection exceeds the configured positional encoding work limit."
         )
 
     # Reserve metadata and worst-case per-site JSON before dense PE or model work.
-    from dataclasses import asdict
+    metadata_bytes = sum(len(json.dumps(asdict(graph.result), ensure_ascii=True).encode()) for graph in prepared_graphs)
 
-    metadata = sum(len(json.dumps(asdict(graph.result), ensure_ascii=True).encode()) for graph in graphs)
-
-    metadata += sum(
+    metadata_bytes += sum(
         len(json.dumps(asdict(entry), ensure_ascii=True).encode())
-        for entry in entries
+        for entry in entry_outcomes
         if not isinstance(entry, Graph)
     )
 
-    reserve = metadata + sum((graph.size * len(graph.result.requested_nuclei) * 256) for graph in graphs) + 8192
+    reserved_result_bytes = (
+        metadata_bytes
+        + sum(
+            (graph.size * len(graph.result.requested_nuclei) * 256)
+            for graph in prepared_graphs
+        )
+        + 8192
+    )
 
-    if reserve > limits.max_result_bytes:
+    if reserved_result_bytes > limits.max_result_bytes:
         raise ScientificRejection("result_limit", "The collection exceeds the configured result byte budget.")
 
     batches = {}
-    attention = 0
+    padded_attention_pairs = 0
 
     for nucleus in ("13C", "1H", "19F", "31P", "11B", "29Si"):
         selected = sorted(
             (
-                i
-                for (i, graph) in enumerate(graphs)
+                graph_index
+                for (graph_index, graph) in enumerate(prepared_graphs)
                 if nucleus in graph.result.requested_nuclei
             ),
-            key=lambda i: graphs[i].size,
+            key=lambda graph_index: prepared_graphs[graph_index].size,
         )
 
         batches[nucleus] = [
-            np.sort(selected[i : i + limits.batch_size])
-            for i in range(0, len(selected), limits.batch_size)
+            np.sort(selected[graph_index : graph_index + limits.batch_size])
+            for graph_index in range(0, len(selected), limits.batch_size)
         ]
 
-        attention += sum((len(batch) * max(graphs[i].size for i in batch) ** 2) for batch in batches[nucleus])
+        padded_attention_pairs += sum(
+            (len(batch) * max(
+                prepared_graphs[graph_index].size
+                for graph_index in batch
+            ) ** 2)
+            for batch in batches[nucleus]
+        )
 
-    if attention > limits.max_attention_pairs:
+    if padded_attention_pairs > limits.max_attention_pairs:
         raise ScientificRejection(
             "attention_limit",
             "The collection exceeds the configured padded attention work limit."
         )
 
-    return (entries, graphs, batches)
+    return (entry_outcomes, prepared_graphs, batches)
 
 
-def native_store(graphs, device):
+def native_store(prepared_graphs: list[Graph], device: str) -> tuple[SimpleNamespace, dict[str, np.ndarray]]:
     """Use build_store's native unlabeled zeros/false mask, never measured shifts."""
-    nptr = np.r_[0, np.cumsum([graph.size for graph in graphs])]
-    eptr = np.r_[0, np.cumsum([len(graph.features[4]) for graph in graphs])]
-    tensor = lambda values: torch.as_tensor(values, device=device)
+    node_offsets = np.r_[0, np.cumsum([graph.size for graph in prepared_graphs])]
+    edge_offsets = np.r_[0, np.cumsum([len(graph.features[4]) for graph in prepared_graphs])]
+
+    def as_device_tensor(array: np.ndarray) -> torch.Tensor:
+        return torch.as_tensor(array, device=device)
 
     store = SimpleNamespace(
-        nptr=nptr,
-        eptr=eptr,
-        node=tensor(np.concatenate([
-            g.features[2]
-            for g in graphs
+        nptr=node_offsets,
+        eptr=edge_offsets,
+        node=as_device_tensor(np.concatenate([
+            prepared_graph.features[2]
+            for prepared_graph in prepared_graphs
         ])),
-        edge=tensor(np.concatenate([
-            g.features[3]
-            for g in graphs
+        edge=as_device_tensor(np.concatenate([
+            prepared_graph.features[3]
+            for prepared_graph in prepared_graphs
         ])),
-        src=tensor(np.concatenate([
-            (g.features[4] + nptr[i])
-            for (i, g) in enumerate(graphs)
-        ])),
-        dst=tensor(np.concatenate([
-            (g.features[5] + nptr[i])
-            for (i, g) in enumerate(graphs)
-        ])),
-        y=torch.zeros(int(nptr[-1]), dtype=torch.float32, device=device),
-        mask=torch.zeros(int(nptr[-1]), dtype=torch.bool, device=device),
-        solvent=np.asarray([
-            solvents.ID[g.result.normalized_solvent]
-            for g in graphs
-        ], dtype=np.int8),
+        src=as_device_tensor(
+            np.concatenate(
+                [
+                    (prepared_graph.features[4] + node_offsets[graph_index])
+                    for (graph_index, prepared_graph) in enumerate(prepared_graphs)
+                ]
+            )
+        ),
+        dst=as_device_tensor(
+            np.concatenate(
+                [
+                    (prepared_graph.features[5] + node_offsets[graph_index])
+                    for (graph_index, prepared_graph) in enumerate(prepared_graphs)
+                ]
+            )
+        ),
+        y=torch.zeros(int(node_offsets[-1]), dtype=torch.float32, device=device),
+        mask=torch.zeros(int(node_offsets[-1]), dtype=torch.bool, device=device),
+        solvent=np.asarray(
+            [
+                solvents.ID[prepared_graph.result.normalized_solvent]
+                for prepared_graph in prepared_graphs
+            ],
+            dtype=np.int8
+        ),
     )
 
-    encodings = [_rwse_and_spd((g.size, g.features[4], g.features[5], 16, 20)) for g in graphs]
+    encodings = [
+        _rwse_and_spd((prepared_graph.size, prepared_graph.features[4], prepared_graph.features[5], 16, 20))
+        for prepared_graph in prepared_graphs
+    ]
 
-    pe = {
+    positional_encodings = {
         "rwse": np.concatenate([
             pair[0]
             for pair in encodings
@@ -249,9 +292,9 @@ def native_store(graphs, device):
             for pair in encodings
         ]),
         "spd_ptr": np.r_[0, np.cumsum([
-            (g.size**2)
-            for g in graphs
+            (prepared_graph.size**2)
+            for prepared_graph in prepared_graphs
         ])],
     }
 
-    return (store, pe)
+    return (store, positional_encodings)

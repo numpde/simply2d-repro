@@ -1,20 +1,20 @@
 """Real Session and SDK codecs; replace only the scientific-call boundary."""
 
-from hashlib import sha256
 import json
+from hashlib import sha256
 from types import SimpleNamespace
 from unittest import IsolatedAsyncioTestCase
 from unittest.mock import AsyncMock, Mock
 
 from application import Session
-from provider_core.analysis import PreparedAnalysis
+from provider_core.analysis import AnalysisFailure, PreparedAnalysis
 from provider_core.diagnostic_reporting import ReportingSettings
-from provider_core.validation.upstream.nmr.v1.job_input import FeedInputFacts, INPUT_SCHEMA, VerifiedJobInput
+from provider_core.validation.upstream.nmr.v1.job_input import INPUT_SCHEMA, FeedInputFacts, VerifiedJobInput
 from wire import AtomReference, EntryResult, ModelIdentity, NucleusResult, PredictionResult, SitePrediction
 
 
 class SessionCase(IsolatedAsyncioTestCase):
-    def setUp(self):
+    def setUp(self) -> None:
         self.result = PredictionResult(
             "simply2d.prediction.v1",
             [
@@ -52,7 +52,7 @@ class SessionCase(IsolatedAsyncioTestCase):
 
         self.addAsyncCleanup(self.session.retire)
 
-    def instructions(self, specification):
+    def instructions(self, specification: dict) -> VerifiedJobInput:
         payload = json.dumps(specification).encode()
 
         identity = FeedInputFacts(
@@ -64,7 +64,11 @@ class SessionCase(IsolatedAsyncioTestCase):
 
         return VerifiedJobInput(identity=identity, specification_bytes=payload)
 
-    async def prepare(self, specification=None, session=None):
+    async def prepare(
+        self,
+        specification: dict | None = None,
+        session: Session | None = None
+    ) -> PreparedAnalysis | AnalysisFailure:
         if specification is None:
             specification = {"entries": [{"smiles": "CC", "nuclei": ["13C"]}]}
 
@@ -77,7 +81,7 @@ class SessionCase(IsolatedAsyncioTestCase):
 
         return await (session or self.session).prepare(acknowledged, instructions, report_condition=self.condition)
 
-    async def prepared(self):
+    async def prepared(self) -> PreparedAnalysis:
         prepared = await self.prepare()
 
         self.assertIsInstance(prepared, PreparedAnalysis)

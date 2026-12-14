@@ -1,37 +1,36 @@
 """Trustworthy results require complete numerical shapes and finite site values."""
 
-from dataclasses import asdict
 import json
+from dataclasses import asdict
 from unittest.mock import Mock
 
 import numpy as np
 import torch
-
-from scientific_cases import PredictionCase, work_limits
-from predict import site_report
+from prediction import site_report
 from provider_core.contribution_errors import ScientificRejection
+from scientific_cases import PredictionCase, work_limits
 from wire import PredictionEntry, PredictionRequest
 
 
 class PredictionBoundaryTests(PredictionCase):
-    def test_nonfinite_target_shifts_cannot_be_successful_predictions(self):
+    def test_nonfinite_target_shifts_cannot_be_successful_predictions(self) -> None:
         graph = self.graph("CCO", ["13C"])
 
         for value in (float("nan"), float("inf"), -float("inf")):
             with self.subTest(value=value):
                 outcome = site_report(graph, "13C", "carbon", np.array([value, 1.0, 2.0], dtype=np.float32))
 
-                self.assertEqual(outcome.status, "model_failed")
-                self.assertEqual(outcome.sites, [])
+                self.assertEqual("model_failed", outcome.status)
+                self.assertEqual([], outcome.sites)
 
-    def test_finite_predictions_are_not_clipped_to_benchmark_scoring_ranges(self):
+    def test_finite_predictions_are_not_clipped_to_benchmark_scoring_ranges(self) -> None:
         graph = self.graph("CF", ["19F"])
         outcome = site_report(graph, "19F", "symmetry_group", np.array([0.0, 10000.125], dtype=np.float32))
 
-        self.assertEqual(outcome.status, "predicted")
-        self.assertEqual(outcome.sites[0].shift_ppm, 10000.125)
+        self.assertEqual("predicted", outcome.status)
+        self.assertEqual(10000.125, outcome.sites[0].shift_ppm)
 
-    def test_nonfinite_group_reduction_is_not_reported_as_a_successful_site(self):
+    def test_nonfinite_group_reduction_is_not_reported_as_a_successful_site(self) -> None:
         graph = self.graph("C(F)(F)Cl", ["19F"])
         largest = np.finfo(np.float32).max
 
@@ -52,9 +51,9 @@ class PredictionBoundaryTests(PredictionCase):
                 "A finite input array overflowed during the native group mean",
             )
         else:
-            self.assertEqual(outcome.status, "model_failed")
+            self.assertEqual("model_failed", outcome.status)
 
-    def test_short_or_extra_model_output_cannot_publish_a_trustworthy_report(self):
+    def test_short_or_extra_model_output_cannot_publish_a_trustworthy_report(self) -> None:
         request = PredictionRequest([PredictionEntry("CO", ["13C"])])
 
         for values in ([1.0], [1.0, 2.0, 3.0]):
@@ -67,7 +66,7 @@ class PredictionBoundaryTests(PredictionCase):
                 ):
                     self.predictor.predict(request)
 
-    def test_unexpected_model_exception_remains_operational_and_does_not_replay(self):
+    def test_unexpected_model_exception_remains_operational_and_does_not_replay(self) -> None:
         failure = RuntimeError("device lost during forward")
         model = Mock(side_effect=failure)
         self.predictor.loaded["13C"]["model"] = model
@@ -78,7 +77,7 @@ class PredictionBoundaryTests(PredictionCase):
         self.assertIs(caught.exception, failure)
         model.assert_called_once()
 
-    def test_admission_rejection_envelopes_obey_the_result_budget_too(self):
+    def test_admission_rejection_envelopes_obey_the_result_budget_too(self) -> None:
         self.predictor.limits = work_limits(max_result_bytes=12000)
         label = "candidate-" + "x" * 20000
         request = PredictionRequest([PredictionEntry("CC", ["13C"], entry_id=label)])

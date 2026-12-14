@@ -2,51 +2,52 @@
 
 import argparse
 import hashlib
-from pathlib import Path
 import tomllib
+from pathlib import Path
 
 
-def main():
+def main() -> None:
+    """Acquire or verify the declared public checkpoints in their durable pool."""
     parser = argparse.ArgumentParser()
 
     parser.add_argument("action", choices=("download", "check"))
     parser.add_argument("--directory", type=Path, required=True)
     options = parser.parse_args()
 
-    with Path("model/release.toml").open("rb") as source:
-        models = tomllib.load(source)["models"]
+    with Path("model/release.toml").open("rb") as release_source:
+        selected_checkpoints = tomllib.load(release_source)["models"]
 
-    for model in models:
-        name = Path(model["member"]).name
+    for checkpoint_declaration in selected_checkpoints:
+        checkpoint_name = Path(checkpoint_declaration["member"]).name
 
         if options.action == "download":
             from acquisition_tool.adapters.public_release import fetch_sized_artifact
 
             fetch_sized_artifact(
                 options.directory,
-                url=model["url"],
-                name=name,
-                size=model["bytes"],
-                digest=model["sha256"],
+                url=checkpoint_declaration["url"],
+                name=checkpoint_name,
+                size=checkpoint_declaration["bytes"],
+                digest=checkpoint_declaration["sha256"],
                 algorithm="sha256",
             )
 
             # Public artifacts must be readable by the unprivileged inference UID.
             # Only the acquisition owner can write the directory or resume partials.
-            (options.directory / name).chmod(0o444)
+            (options.directory / checkpoint_name).chmod(0o444)
 
             options.directory.chmod(0o755)
 
-        with (options.directory / name).open("rb") as source:
-            if source.seek(0, 2) != model["bytes"]:
-                raise ValueError(f"Cannot verify {name}: checkpoint size differs from the release.")
+        with (options.directory / checkpoint_name).open("rb") as checkpoint_file:
+            if checkpoint_file.seek(0, 2) != checkpoint_declaration["bytes"]:
+                raise ValueError(f"Cannot verify {checkpoint_name}: checkpoint size differs from the release.")
 
-            source.seek(0)
+            checkpoint_file.seek(0)
 
-            if hashlib.file_digest(source, "sha256").hexdigest() != model["sha256"]:
-                raise ValueError(f"Cannot verify {name}: checkpoint SHA-256 differs from the release.")
+            if hashlib.file_digest(checkpoint_file, "sha256").hexdigest() != checkpoint_declaration["sha256"]:
+                raise ValueError(f"Cannot verify {checkpoint_name}: checkpoint SHA-256 differs from the release.")
 
-        print(f"Verified {model['nucleus']}: {name}", flush=True)
+        print(f"Verified {checkpoint_declaration['nucleus']}: {checkpoint_name}", flush=True)
 
 
 if __name__ == "__main__":

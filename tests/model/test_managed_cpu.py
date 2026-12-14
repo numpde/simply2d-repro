@@ -2,12 +2,12 @@
 
 import asyncio
 import json
-from pathlib import Path
 import signal
 import subprocess
 import sys
 import tempfile
 import tomllib
+from pathlib import Path
 from unittest import IsolatedAsyncioTestCase
 
 from binding import Simply2D, construct
@@ -16,7 +16,7 @@ from wire import PredictionEntry, PredictionRequest, require_complete_result
 
 
 class ManagedCPUChecks(IsolatedAsyncioTestCase):
-    async def test_actual_binding_reuses_worker_and_joins_retirement(self):
+    async def test_actual_binding_reuses_worker_and_joins_retirement(self) -> None:
         with Path("/deployment.toml").open("rb") as source:
             deployment = tomllib.load(source)
 
@@ -101,7 +101,7 @@ class ManagedCPUChecks(IsolatedAsyncioTestCase):
 
                 self.assertIsNotNone(retirement)
                 self.assertTrue(retirement.scratch_released)
-                self.assertEqual(list((root / "scratch").iterdir()), [])
+                self.assertEqual([], list((root / "scratch").iterdir()))
 
                 print(
                     json.dumps(
@@ -119,4 +119,4 @@ class ManagedCPUChecks(IsolatedAsyncioTestCase):
                 process.send_signal(signal.SIGINT)
                 await asyncio.to_thread(process.wait, 30)
 
-            self.assertEqual(process.returncode, 0)
+            self.assertEqual(0, process.returncode)

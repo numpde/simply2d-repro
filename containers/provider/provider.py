@@ -1,22 +1,33 @@
 """Capture one release selection and open its SDK-owned resident worker."""
 
-from contextlib import asynccontextmanager
+from collections.abc import AsyncIterator, Callable, Mapping
+from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from dataclasses import dataclass
-from provider_core.execution_setup import ExecutionSettings
 
 from binding import Simply2D, construct
+from provider_core.diagnostic_reporting import ReportingSettings
+from provider_core.execution_setup import ExecutionSettings
+from provider_core.process_call import ProcessCall
 from wire import WorkLimits
 
 
 @dataclass
 class Provider:
-    inference: object
+    """Keep one SDK-managed scientific call resident across Hub attempts."""
+
+    inference: ProcessCall
 
 
-def open_provider(deployment, *, selection, load_reporting=None):
-    models = selection["models"]
+def open_provider(
+    *,
+    deployment: Mapping,
+    release_document: Mapping,
+    load_reporting: Callable[[], ReportingSettings] | None = None,
+) -> AbstractAsyncContextManager[Provider]:
+    """Validate captured scientific settings before entering the SDK host."""
+    selected_checkpoints = release_document["models"]
 
-    if [item["nucleus"] for item in models] != ["13C", "1H", "19F", "31P", "11B", "29Si"]:
+    if [item["nucleus"] for item in selected_checkpoints] != ["13C", "1H", "19F", "31P", "11B", "29Si"]:
         raise ValueError("Cannot configure Simply2D: select the complete ordered six-nucleus release.")
 
     limits = WorkLimits(**deployment["model"]["limits"])
@@ -24,22 +35,22 @@ def open_provider(deployment, *, selection, load_reporting=None):
     if limits.max_result_bytes > deployment["execution"]["operation_policy"]["reject_encoded_result_over_bytes"]:
         raise ValueError("Cannot configure Simply2D: scientific results exceed the execution result budget.")
 
-    startup = {key: value for (key, value) in deployment["model"].items() if key != "release_file"}
-    startup["models"] = models
-    execution = ExecutionSettings(deployment["execution"])
+    worker_settings = {key: value for (key, value) in deployment["model"].items() if key != "release_file"}
+    worker_settings["models"] = selected_checkpoints
+    execution_settings = ExecutionSettings(deployment["execution"])
 
-    inference = execution.open_process_call(
+    prediction_call = execution_settings.open_process_call(
         runner=deployment["runner"],
         contribution_type=Simply2D,
         constructor=construct,
-        startup=startup,
+        startup=worker_settings,
         method=Simply2D.predict,
         load_reporting=load_reporting,
     )
 
     @asynccontextmanager
-    async def resources():
-        async with inference:
-            yield Provider(inference)
+    async def resources() -> AsyncIterator[Provider]:
+        async with prediction_call:
+            yield Provider(prediction_call)
 
     return resources()

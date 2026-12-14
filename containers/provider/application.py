@@ -1,48 +1,80 @@
 """Map one Hub Attempt to the typed collection call and SDK result delivery."""
 
-from contextlib import asynccontextmanager
+from collections.abc import AsyncIterator, Callable, Mapping
+from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from enum import auto
 from functools import partial
 from hashlib import sha256
 
-from provider_core.analysis import AnalysisFailure, AnalysisOutcomeUnresolved, AnalysisSuccess, PreparedAnalysis
-from provider_core.attempt_record import ProtectedEvidence
+from provider_core.analysis import (
+    AnalysisFailure,
+    AnalysisOutcomeUnresolved,
+    AnalysisSuccess,
+    PreparedAnalysis,
+    ReportCondition,
+)
+
+from provider_core.attempt_record import AcknowledgedAttempt, ProtectedEvidence
 from provider_core.contribution_errors import ErrorCode, ScientificRejection
 from provider_core.diagnostic_reporting import ReportingSettings
 from provider_core.payload import EncodedPayload, JsonDataclassCodec, PayloadRejected
-
-from provider import open_provider
+from provider_core.validation.upstream.nmr.v1.job_input import VerifiedJobInput
 from wire import PredictionRequest, PredictionResult, require_complete_result
+
+from provider import Provider, open_provider
 
 DISPLAY_NAME = "Simply2D"
 CONSUMER_ID = "simply2d"
 
 
 class FailureCode(ErrorCode):
+    """Public refusals whose original diagnostics remain owned by the SDK."""
+
     INVALID_INPUT = auto()
     INPUT_REJECTED = auto()
 
 
-def open_application(deployment, *, clients, selection, load_reporting=None):
-    configured = open_provider(deployment, selection=selection, load_reporting=load_reporting)
+def open_application(
+    *,
+    deployment: Mapping,
+    release_document: Mapping,
+    load_reporting: Callable[[], ReportingSettings] | None = None,
+) -> AbstractAsyncContextManager:
+    """Own scientific residence and construct one typed session per Attempt."""
+
+    configured_provider = open_provider(
+        deployment=deployment,
+        release_document=release_document,
+        load_reporting=load_reporting
+    )
 
     @asynccontextmanager
-    async def resources():
-        async with configured as provider:
+    async def resources() -> AsyncIterator[tuple[Provider, Callable[..., Session], None]]:
+        async with configured_provider as provider:
             yield (provider, partial(Session, provider, load_reporting=load_reporting), None)
 
     return resources()
 
 
 class Session:
-    def __init__(self, provider, *, load_reporting=None):
+    """Own one Attempt's prepared input and complete scientific report."""
+
+    def __init__(self, provider: Provider, *, load_reporting: Callable[[], ReportingSettings] | None = None) -> None:
         self.provider = provider
         self.reporting = ReportingSettings.load() if load_reporting is None else load_reporting()
         self.codec = JsonDataclassCodec(format="simply2d.request.v1", value_type=PredictionRequest)
         self.request = None
         self.prepared = None
 
-    async def prepare(self, acknowledged, instructions, *, report_condition):
+    async def prepare(
+        self,
+        acknowledged: AcknowledgedAttempt,
+        instructions: VerifiedJobInput,
+        *,
+        report_condition: ReportCondition,
+    ) -> PreparedAnalysis | AnalysisFailure:
+        """Decode the collection without dispatch and retain a single-use handle."""
+
         try:
             self.request = self.codec.decode(instructions.specification_bytes)
         except PayloadRejected as error:
@@ -61,7 +93,14 @@ class Session:
 
         return self.prepared
 
-    async def execute(self, prepared, *, report_condition):
+    async def execute(
+        self,
+        prepared: PreparedAnalysis,
+        *,
+        report_condition: ReportCondition,
+    ) -> AnalysisSuccess | AnalysisFailure:
+        """Dispatch once and publish only a report matching the issued collection."""
+
         if (prepared is None) or (prepared is not self.prepared):
             raise ValueError("Cannot execute Simply2D: this session requires its unused prepared input.")
 
@@ -94,6 +133,7 @@ class Session:
             evidence=ProtectedEvidence("simply2d.result_digest.v1", sha256(payload.content).hexdigest().encode()),
         )
 
-    async def retire(self):
+    async def retire(self) -> None:
+        """Release this Attempt's input while the SDK owns scientific settlement."""
         self.prepared = None
         self.request = None

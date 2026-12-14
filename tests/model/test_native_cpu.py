@@ -3,21 +3,21 @@
 import importlib.util
 import json
 import resource
-import time
-from pathlib import Path
 import tempfile
+import time
 import tomllib
+from pathlib import Path
+from types import ModuleType
 from unittest import TestCase
 
 import numpy as np
 import torch
-
-from predict import Predictor
+from prediction import Predictor
 from wire import PredictionEntry, PredictionRequest, WorkLimits
 
 
-def source_module(name, path):
-    spec = importlib.util.spec_from_file_location(name, path)
+def source_module(*, module_name: str, source_path: Path) -> ModuleType:
+    spec = importlib.util.spec_from_file_location(module_name, source_path)
     module = importlib.util.module_from_spec(spec)
 
     spec.loader.exec_module(module)
@@ -26,7 +26,7 @@ def source_module(name, path):
 
 
 class NativeCPUChecks(TestCase):
-    def test_six_checkpoints_match_native_cpu_routes(self):
+    def test_six_checkpoints_match_native_cpu_routes(self) -> None:
         started = time.monotonic()
 
         torch.set_num_threads(2)
@@ -44,10 +44,18 @@ class NativeCPUChecks(TestCase):
         request = PredictionRequest([PredictionEntry(smi, nuclei, "CDCl3", str(i)) for (i, smi) in enumerate(smiles)])
         actual = predictor.predict(request)
 
-        self.assertEqual(len(actual.models), 6)
+        self.assertEqual(6, len(actual.models))
         self.assertTrue(all((model.precision == "cpu-fp32") for model in actual.models))
-        native = source_module("native_prediction_reference", "/reference/simply2d/predict.py")
-        hetero = source_module("native_hetero_reference", "/reference/training/heteronuclei/train_het.py")
+
+        native = source_module(
+            module_name="native_prediction_reference",
+            source_path=Path("/reference/simply2d/predict.py")
+        )
+
+        hetero = source_module(
+            module_name="native_hetero_reference",
+            source_path=Path("/reference/training/heteronuclei/train_het.py")
+        )
 
         with tempfile.TemporaryDirectory() as work:
             store_path = native.build_store(smiles, dict.fromkeys(smiles, "CDCl3"), Path(work), procs=1)
@@ -64,8 +72,8 @@ class NativeCPUChecks(TestCase):
                     batch=8
                 )
 
-            from store import Store
             from graphgps_het import collate, load_pe
+            from store import Store
 
             store = Store("cpu", str(store_path), "split.npy")
             native_smiles = (store_path / "smiles.txt").read_text().split("\n")
@@ -106,7 +114,7 @@ class NativeCPUChecks(TestCase):
                 del model, head, checkpoint
 
             for (smi, entry) in zip(smiles, actual.entries, strict=True):
-                self.assertEqual(entry.status, "predicted")
+                self.assertEqual("predicted", entry.status)
 
                 for report in entry.nuclei:
                     if report.nucleus == "13C":

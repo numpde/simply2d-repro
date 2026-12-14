@@ -1,17 +1,30 @@
 """Native preparation must preserve occurrence, conditions and molecular identity."""
 
+import subprocess
+import sys
+
+import input as preparation
 import numpy as np
 from rdkit import Chem
-
 from scientific_cases import PreparationCase
-import input as preparation
 from simply2d import rdkit_cip_dump
 from simply2d.graphgps_het import collate
 from wire import PredictionEntry, PredictionRequest
 
 
 class PreparationContractTests(PreparationCase):
-    def test_repeated_labels_and_structures_keep_independent_solvents_and_occurrences(self):
+    def test_native_imports_cannot_shadow_provider_predictor(self) -> None:
+        subprocess.run(
+            [
+                sys.executable,
+                "-B",
+                "-c",
+                "from simply2d import rdkit_cip_dump; from prediction import Predictor",
+            ],
+            check=True,
+        )
+
+    def test_repeated_labels_and_structures_keep_independent_solvents_and_occurrences(self) -> None:
         request = PredictionRequest(
             [
                 PredictionEntry("COc1ccc(F)cc1", ["13C", "1H", "19F"], "CDCl3", "candidate-7"),
@@ -38,7 +51,7 @@ class PreparationContractTests(PreparationCase):
                 for batch in batches[nucleus]:
                     self.assertEqual(list(batch), sorted(batch), "Native edge remapping needs sorted graph IDs")
 
-    def test_solvent_tokens_keep_native_unknown_other_and_mixture_meanings(self):
+    def test_solvent_tokens_keep_native_unknown_other_and_mixture_meanings(self) -> None:
         cases = [
             (None, "unknown"),
             ("unreported", "unknown"),
@@ -56,7 +69,7 @@ class PreparationContractTests(PreparationCase):
                 self.assertEqual(result.solvent, supplied)
                 self.assertEqual(result.normalized_solvent, expected)
 
-    def test_caller_maps_do_not_change_native_features_or_symmetry(self):
+    def test_caller_maps_do_not_change_native_features_or_symmetry(self) -> None:
         plain = self.graph("CCO")
         mapped = self.graph("[CH3:901][CH2:44][OH:7]")
 
@@ -70,7 +83,7 @@ class PreparationContractTests(PreparationCase):
 
         self.assertEqual({a.GetAtomMapNum() for a in parsed.GetAtoms()}, {a.atom_ref for a in mapped.result.atoms})
 
-    def test_native_canonical_features_and_cip_status_survive_preparation(self):
+    def test_native_canonical_features_and_cip_status_survive_preparation(self) -> None:
         smiles = "N[C@@H](C)C(=O)O"
         graph = self.graph(smiles)
 
@@ -82,7 +95,7 @@ class PreparationContractTests(PreparationCase):
 
         self.assertEqual(graph.features[-1], native[-1])
 
-    def test_disconnected_components_and_native_distance_codes_are_retained(self):
+    def test_disconnected_components_and_native_distance_codes_are_retained(self) -> None:
         graph = self.graph("CC.O")
 
         self.assertEqual([a.element for a in graph.result.atoms], ["C", "C", "O"])
@@ -91,7 +104,7 @@ class PreparationContractTests(PreparationCase):
         self.assertEqual(pe["rwse"].dtype, np.float16)
         batch = collate(store, pe, np.array([0, 1]), "cpu")
 
-        self.assertEqual(batch["spd_idx"][0].tolist(), [[21, 1, 20], [1, 21, 20], [20, 20, 21]])
-        self.assertEqual(batch["spd_idx"][1].tolist(), [[21, 1, 22], [1, 21, 22], [22, 22, 22]])
+        self.assertEqual([[21, 1, 20], [1, 21, 20], [20, 20, 21]], batch["spd_idx"][0].tolist())
+        self.assertEqual([[21, 1, 22], [1, 21, 22], [22, 22, 22]], batch["spd_idx"][1].tolist())
         np.testing.assert_array_equal(batch["rwse"].numpy(), pe["rwse"].astype(np.float32))
         self.assertFalse(batch["mask"].any().item(), "Prediction must not select benchmark labels")

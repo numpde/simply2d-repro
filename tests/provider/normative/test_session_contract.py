@@ -2,21 +2,21 @@
 
 from hashlib import sha256
 
-from session_cases import SessionCase
 from provider_core.analysis import AnalysisSuccess
 from provider_core.payload import JsonDataclassCodec
+from session_cases import SessionCase
 from wire import PredictionResult
 
 
 class SessionContractTests(SessionCase):
-    async def test_structured_input_reaches_science_once_and_report_bytes_match_evidence(self):
+    async def test_structured_input_reaches_science_once_and_report_bytes_match_evidence(self) -> None:
         prepared = await self.prepared()
 
         self.provider.inference.assert_not_awaited()
         outcome = await self.session.execute(prepared, report_condition=self.condition)
 
         self.assertIsInstance(outcome, AnalysisSuccess)
-        self.assertEqual(outcome.result.format, "simply2d.prediction.v1")
+        self.assertEqual("simply2d.prediction.v1", outcome.result.format)
 
         decoded = JsonDataclassCodec(format="simply2d.prediction.v1", value_type=PredictionResult).decode(
             outcome.result.content
@@ -27,12 +27,13 @@ class SessionContractTests(SessionCase):
         self.provider.inference.assert_awaited_once()
         call = self.provider.inference.call_args.kwargs
 
-        self.assertEqual(call["scientific_input"].entries[0].smiles, "CC")
-        self.assertEqual(call["scientific_input"].entries[0].nuclei, ["13C"])
+        self.assertEqual("CC", call["scientific_input"].entries[0].smiles)
+        self.assertEqual(["13C"], call["scientific_input"].entries[0].nuclei)
         self.assertEqual(call["require_execution"], self.condition.require_execution)
 
-    async def test_each_new_session_captures_reporting_once(self):
+    async def test_each_new_session_captures_reporting_once(self) -> None:
         from unittest.mock import Mock
+
         from application import Session
 
         load = Mock(return_value=self.reporting)
