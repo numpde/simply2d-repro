@@ -23,7 +23,7 @@ startup_seconds = 30
 retirement_seconds = 30
 
 [model]
-release_file = "/config/release.toml"
+release_file = "/release.toml"
 directory = "/checkpoints"
 # CPU qualification first; CUDA requires a separately qualified device grant.
 device = "cpu"

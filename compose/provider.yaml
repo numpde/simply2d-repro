@@ -40,7 +40,7 @@ services:
     - source: deployment_provider
       target: /config/provider.toml
     - source: scientific_release
-      target: /config/release.toml
+      target: /release.toml
     volumes:
     - runner:/run/runner:ro
     - provider-lifetime:/run/provider-lifetime

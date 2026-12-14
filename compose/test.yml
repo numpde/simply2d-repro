@@ -58,8 +58,8 @@ x-test-suites: &suites
         read_only: true
         bind: {create_host_path: false}
       - type: bind
-        source: ${TEST_CHECKOUT:?}/deployments/localhost/config/provider.toml
-        target: /deployment.toml
+        source: ${TEST_CHECKOUT:?}/deployments/localhost/config
+        target: /config
         read_only: true
         bind: {create_host_path: false}
     command: [/tests/model, --top-level, /tests/model, --pattern, "${TEST_PATTERN:?}", --workers, "1"]
