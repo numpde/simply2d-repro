@@ -55,7 +55,7 @@ provision its API credential at
 the API trust certificate at `secrets/localhost/api-ca.pem`, and the shared API
 proxy/outbox volumes named in `deployments/localhost/provider.yaml`. These belong
 to the maintained NMR API provisioning lane; startup mounts them directly.
-No credential has been created and no API service has been deployed by this integration.
+The offering uses the existing `peaks_from_mol` analysis kind.
 
 ```sh
 make config DEPLOYMENT=localhost DOCKER_CONTEXT=science
