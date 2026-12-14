@@ -1,0 +1,408 @@
+**P0 should deliver one complete six-nucleus provider. Most design effort belongs in the scientific adapter and the request/result contract.** Artifact acquisition and runtime compatibility should start alongside that work because they can block the entire integration.
+
+The complete brief is also available as Simply2D-P0-implementation-brief.md[Simply2D-P0-implementation-brief.md](sandbox:/workspace/scratch/b4ebecec94fe/Simply2D-P0-implementation-brief.md).
+
+# Simply2D — P0 implementation brief
+
+## 1. Objective and priority gradient
+
+A user or autonomous agent supplies molecular structures, reported solvent and selected nuclei through the Hub. The provider returns chemical shifts with enough molecular correspondence to identify what each value describes. Every submitted occurrence remains accounted for, including repeated structures under different conditions and unsupported inputs.
+
+The implementation should have **one prediction operation, one native graph-preparation path, a fixed selection of six checkpoints and a thin SDK binding**. It must preserve three result meanings: atom shifts, attached-proton means and symmetry-group means.
+
+| Priority within P0 | Required outcome | Where implementation effort belongs |
+|---|---|---|
+| **P0.1 — dominant** | Complete scientific coverage and faithful output meaning | Correct checkpoints, native preparation, numerical execution and site interpretation for all six nuclei. |
+| **P0.2 — very high** | Dependable candidate collections | Request identity, independent conditions, ordered outcomes, atom/group correspondence and bounded work. |
+| **P0.3 — conventional implementation** | Normal Hub operation | Existing SDK lifecycle and delivery, a small scientific binding and consumable reports. |
+| **P0.4 — dependency, started immediately** | Reproducible supported deployment | Exact artifacts, compatible environment locks, explicit device behavior and ordinary deployment commands. |
+| **P0.5 — concise completion work** | Discoverable and operable capability | Accurate descriptions, examples, attribution and focused acceptance evidence. |
+
+All five are required. The gradient determines **where to spend design attention**, while dependency order determines what starts in parallel.
+
+**Reducing maintenance and operator babysitting is a principal acceptance criterion throughout P0.** Among designs that preserve the required scientific meaning and execution ownership, choose the one with the fewest recurring manual steps, independent policy owners and coordinated edits. Shared corrections should reach this provider through ordinary release adoption. Every added command, configuration field, validator, receipt or compatibility path must serve an actual requirement that its existing owner cannot already satisfy. For a supported case with a known limitation, prefer useful warnings over an unnecessary refusal. Keep genuine correctness and ownership failures explicit.
+
+Experimental peak matching, candidate ranking, calibrated correctness estimates and performance optimization remain outside P0.
+
+## 2. P0.1 — Implement the complete scientific operation
+
+### 2.1 Establish one authoritative model selection
+
+Use the released checkpoint for each nucleus. Keep the selection in one declaration that drives acquisition, loading and reported model identity.
+
+| Nucleus | Selected checkpoint | Execution and output |
+|---|---|---|
+| **¹³C** | `models/simply2d_13c_round2.pt` | Native carbon forward path, FP32, carbon sites and carbon normalization. |
+| **¹H** | `models/h1_dedicated_r2.pt` | Its own encoder and external H head, FP32, one attached-proton mean per eligible parent heavy atom. |
+| **¹⁹F** | `models/heteronuclei/f19_finetune.pt` | Its own fine-tuned encoder and head, native heteronuclear precision, F symmetry groups. |
+| **³¹P** | `models/heteronuclei/p31_finetune.pt` | Same execution pattern, independently trained parameters, P symmetry groups. |
+| **¹¹B** | `models/heteronuclei/b11_finetune.pt` | Same execution pattern, independently trained parameters, B symmetry groups. |
+| **²⁹Si** | `models/heteronuclei/si29_finetune.pt` | Same execution pattern, independently trained parameters, Si symmetry groups. |
+
+The archive supplies checksums for these exact members. Earlier rounds, probe models, scratch controls and ablations are outside the production selection. [TU Wien Research Data](https://researchdata.tuwien.ac.at/records/3grjr-bv496?utm_source=chatgpt.com)
+
+**A critical routing rule:** use the dedicated H checkpoint for H only. The generic prediction script also emits a carbon array from that checkpoint. However, the dedicated-H configuration initializes the network afresh and trains the H route without carbon replay. From that configuration and training code, the retained carbon head does not constitute the released carbon predictor. Carbon requests must use the separate carbon checkpoint. [H configuration](https://github.com/KratenaLab/simply2d/blob/f9f4a6042d333ae41dbfbc167164d0c98185003f/training/h1/configs/h1_dedicated_r2.yaml) · [Training implementation](https://github.com/KratenaLab/simply2d/blob/f9f4a6042d333ae41dbfbc167164d0c98185003f/training/h1/trainer_1h.py)
+
+Similarly, preserve the separately fine-tuned encoders for F, P, B and Si. A common architecture or initialization does not make their computed latent representations interchangeable.
+
+Normalization follows the selected checkpoint:
+
+- Carbon uses `y_mean` and `y_std`.
+- H and the other four nuclei use `head_y_mean` and `head_y_std`.
+- Architecture dimensions and normalization values come from the loaded artifact.
+
+This selection is an implementation invariant. It should not be reconstructed independently in the loader, offering description and report writer.
+
+### 2.2 Implement a narrow preparation path for prediction
+
+Reuse the upstream graph and positional-encoding functions. Adapt the interfaces that assume training records or benchmark labels.
+
+| Native component | Implementation direction |
+|---|---|
+| `rdkit_cip_dump` | Initialize explicitly in `canonical` mode and call its featurizer. Preserve returned status information. |
+| `build_pe_sidecar._rwse_and_spd` | Reuse the native graph encodings, settings and dtype conversions. |
+| Checkpoint construction | Reuse the native model/head construction logic with verified checkpoint bytes. |
+| `graphgps_het.collate` | Preserve graph packing; make its training-only `y` and `mask` outputs optional through a small recorded patch. |
+| Prediction | Call the selected carbon forward route or the selected encoder followed by its external nucleus head. |
+
+The existing CLI constructs dummy labels, creates a training-style store and uses SMILES as a record key. The provider should use a small prediction-specific carrier containing the required graph arrays, per-entry solvent and request correspondence. Native collation accesses the training labels only in its returned dictionary, which makes this a narrow adaptation. [Prediction implementation](https://github.com/KratenaLab/simply2d/blob/f9f4a6042d333ae41dbfbc167164d0c98185003f/simply2d/predict.py) · [Graph packing](https://github.com/KratenaLab/simply2d/blob/f9f4a6042d333ae41dbfbc167164d0c98185003f/simply2d/graphgps_het.py)
+
+Keep that carrier local to the adapter. A reusable graph-store framework would add work without serving P0.
+
+Several details must remain exact:
+
+- **Canonical preparation:** the native featurizer canonicalizes internally and maps features and edges back to the input-derived graph after H removal. Direct import otherwise defaults to another aromaticity mode.
+- **RWSE representation:** native values pass through float16 before being converted to float32 model inputs.
+- **Distance encoding:** preserve the native shortest-path, self and padding codes.
+- **Packing order:** graph IDs remain sorted within a minibatch, as required by native edge remapping.
+- **Conditions:** solvent remains attached to each request occurrence.
+- **Domain behavior:** preserve native feature restrictions and stereo handling.
+
+These are concrete obligations of the port. [Canonical features](https://github.com/KratenaLab/simply2d/blob/f9f4a6042d333ae41dbfbc167164d0c98185003f/simply2d/rdkit_cip_dump.py) · [Positional encodings](https://github.com/KratenaLab/simply2d/blob/f9f4a6042d333ae41dbfbc167164d0c98185003f/simply2d/build_pe_sidecar.py) · [Collation](https://github.com/KratenaLab/simply2d/blob/f9f4a6042d333ae41dbfbc167164d0c98185003f/simply2d/graphgps_het.py)
+
+The native store builders exclude unsupported feature combinations and no-bond graphs. They retain disconnected components. Preserve these behaviors as explicit outcomes instead of silently dropping records or selecting a largest fragment. A native CIP-labelling failure retains the molecule with incomplete stereo features; retain that status with the affected result. [Store admission](https://github.com/KratenaLab/simply2d/blob/f9f4a6042d333ae41dbfbc167164d0c98185003f/simply2d/build_store.py)
+
+Explicit H, isotopic H and caller atom maps deserve focused mapping cases with the pinned RDKit during implementation. They must not silently shift atom identities. Where the adapter cannot represent a case faithfully, return a specific unsupported outcome.
+
+### 2.3 Preserve the three scientific result meanings
+
+#### Carbon: shifts attached to carbon atoms
+
+Select carbon sites from the dense model output. Return their atom references and ppm values. The raw model also produces numbers at other nodes; those numbers do not become published carbon predictions.
+
+#### Hydrogen: attached-proton means
+
+Apply the native H-bearing-heavy-atom eligibility rule after native H handling. Return:
+
+- The parent heavy atom.
+- Its native attached-H count.
+- The predicted mean proton shift.
+
+**Eligibility includes H-bearing heteroatoms.** The C–H-only restriction belongs to the OL500-H benchmark, so that benchmark’s scope must remain separate from the model’s target definition. [Training target](https://github.com/KratenaLab/simply2d/blob/f9f4a6042d333ae41dbfbc167164d0c98185003f/training/h1/trainer_1h.py) · [Eligibility implementation](https://github.com/KratenaLab/simply2d/blob/f9f4a6042d333ae41dbfbc167164d0c98185003f/simply2d/build_store.py) · [Benchmark scope](https://github.com/KratenaLab/simply2d/blob/f9f4a6042d333ae41dbfbc167164d0c98185003f/benchmarks/ol500_h1.py)
+
+A CH₂ can therefore produce one parent mean even when its observed proton shifts differ. Preserve that meaning through the API and display. The provider exposes chemical shifts; individually resolved proton assignments, J values, multiplicities and line shapes are outside these outputs.
+
+#### F, P, B and Si: symmetry-group means
+
+Adapt the supplied benchmark inference path to submitted structures:
+
+1. Execute the appropriate encoder and head.
+2. Select sites of the requested element.
+3. Compute the native symmetry classes using `CanonicalRankAtoms(..., breakTies=False)` on the corresponding graph.
+4. Average within each eligible class, preserving the native reduction.
+5. Return the member atom references and mean ppm.
+
+The existing script selects labelled environments because it is an evaluation script. For provider inference, target-element eligibility replaces that evaluation mask. Measured shifts and fold files are not inputs to this operation. [Heteronuclear prediction](https://github.com/KratenaLab/simply2d/blob/f9f4a6042d333ae41dbfbc167164d0c98185003f/training/heteronuclei/predict_het_store.py)
+
+Canonical ranks identify equivalence classes. They cannot serve as unique atom identifiers or stable identifiers across independent requests.
+
+Keep scientific values unrounded until public encoding. Apply display rounding separately. Non-finite output is an execution problem; benchmark scoring cutoffs should not become undisclosed prediction clipping.
+
+## 3. P0.2 — Make candidate collections dependable
+
+### 3.1 Use one request shape
+
+Use an ordered list of entries. A single molecule is a one-entry list.
+
+| Entry field | Meaning |
+|---|---|
+| `smiles` | Submitted molecular structure. |
+| `solvent` | Optional reported solvent text; missing solvent follows the native unknown convention. |
+| `nuclei` | Explicit selected subset of the six supported nuclei. |
+| `entry_id` | Optional caller label, retained for candidate workflows. |
+
+The entry’s occurrence in the list supplies internal identity. A caller need not manufacture an ID for a single structure. Repeated labels can remain meaningful when the same candidate is evaluated under different conditions.
+
+For example, this proposed request shape contains **two independent entries**:
+
+```json
+{
+  "entries": [
+    {
+      "entry_id": "candidate-7",
+      "smiles": "COc1ccc(F)cc1",
+      "solvent": "CDCl3",
+      "nuclei": ["1H", "13C", "19F"]
+    },
+    {
+      "entry_id": "candidate-7",
+      "smiles": "COc1ccc(F)cc1",
+      "solvent": "DMSO-d6",
+      "nuclei": ["1H", "13C", "19F"]
+    }
+  ]
+}
+```
+
+Separate entries also express different solvents for different nuclei. This keeps the conditions model simple.
+
+### 3.2 Carry occurrence identity through every transformation
+
+Assign internal occurrence indices before preparation. Carry them through:
+
+- Feature generation.
+- Graph-size sorting.
+- Nucleus selection.
+- Minibatch packing.
+- Result assembly.
+
+Restore original order at the operation boundary.
+
+The upstream CLI deduplicates SMILES and creates one solvent dictionary keyed by SMILES, so repeated structures under different solvents can collapse. The provider must bypass that behavior. Straightforward preparation per occurrence is sufficient for P0; any subsequent reuse must preserve the independent occurrences. [CLI behavior](https://github.com/KratenaLab/simply2d/blob/f9f4a6042d333ae41dbfbc167164d0c98185003f/simply2d/predict.py)
+
+The returned collection has one entry outcome for every input occurrence. Each successfully prepared entry accounts for every requested nucleus. A structure-level preparation rejection is recorded once, with its scope covering that entry.
+
+### 3.3 Preserve solvent normalization and report actual conditioning
+
+Call the upstream normalizer. It distinguishes unknown solvent, named solvents and an `other` class. Its behavior is token-based, including its treatment of mixed and unrecognized text. [Solvent implementation](https://github.com/KratenaLab/simply2d/blob/f9f4a6042d333ae41dbfbc167164d0c98185003f/simply2d/solvents.py)
+
+Report two separate facts:
+
+- **Per entry:** the submitted solvent and normalized class.
+- **Per selected model:** whether that model consumes the solvent input.
+
+This avoids describing an unconditioned model as solvent-conditioned. Keep this metadata at entry/model level, without repeating it on every site.
+
+The training corpus’s majority-solvent aggregation must not merge separate submitted conditions.
+
+### 3.4 Return usable atom and group correspondence
+
+Return the actual interpreted molecular graph once per candidate, using a mapped SMILES or an established equivalent representation. Every atom/group reference resolves against that graph.
+
+Create presentation atom maps **after** scientific features and symmetry classes are established. Added mapping labels must not change canonicalization. Preserve source-to-model correspondence when H handling changes the parsed representation.
+
+For an explicit source H represented by a parent mean, retain an interpretable relationship to its parent. For implicit H, use parent-plus-count without inventing source atom indices.
+
+A compact result needs:
+
+| Scope | Required information |
+|---|---|
+| **Report** | Result-schema identity and selected/used model provenance, including model-level solvent conditioning. |
+| **Entry** | Position-matched outcome, optional caller label, interpreted graph and normalized solvent. |
+| **Nucleus** | Requested nucleus, applicable outcome and the correct prediction representation. |
+| **Site** | Atom reference, H parent plus H count, or symmetry-group members; shift in ppm. |
+| **Actual limitation** | Preparation or coverage limitation affecting that result, when one occurred. |
+
+Use a small provider-specific schema derived from typed records. Reuse shared representations where their semantics fit. Record the graph and artifact provenance once at their natural scope.
+
+### 3.5 Preserve failure meanings
+
+| Situation | Required treatment |
+|---|---|
+| Malformed request or unknown nucleus identifier | Typed input rejection before model work. |
+| Invalid or unsupported preparation | Entry-level scientific rejection; valid neighboring entries remain eligible. |
+| Requested nucleus has no eligible sites | Explicit no-eligible-sites outcome for that nucleus. |
+| A known execution failure was returned | Preserve its diagnostic and affected scope. |
+| Worker result is missing or untrustworthy | Retain the SDK’s unresolved outcome and retirement handling. |
+| Artifact mismatch, unavailable device or incomplete initialization | Operational failure reflected in readiness. |
+| Delivery fails after completed science | Retain the encoded result and use existing delivery recovery. |
+
+Partial scientific results are publishable when the worker returns a **complete, trustworthy result envelope containing them**. A worker dying after apparently processing a prefix does not establish that prefix as a valid public result.
+
+Use domain exceptions for expected input rejection. OOM, device loss and unexpected model exceptions retain their operational meaning. Keep private molecular inputs out of ordinary logs while preserving protected diagnostics. Chef’s existing batch contract and application handling provide useful examples of these distinctions. [Batch contract](https://github.com/numpde/chefnmr2-repro/blob/035752fa28ca9b0cebd4464dc1d92dbffe497767/model/wire.py) · [Outcome handling](https://github.com/numpde/chefnmr2-repro/blob/035752fa28ca9b0cebd4464dc1d92dbffe497767/containers/provider/application.py)
+
+P0 declares no retryable scientific failures and keeps `retry_scientific_failures = false`. Use bounded SDK admission recovery for confirmed pre-dispatch capacity or unavailability refusals; attempts, backoff and total allowance come from captured deployment policy. A blanket `max_attempts = 1` would also disable this safe recovery. Keep observation and delivery recovery with their existing SDK owners. A missing reply, cleanup failure or partially executed collection never authorizes automatic scientific replay. Any later scientific retry must use SDK policy, an operation declaration establishing that the entire call is safe to repeat, the same encoded input and confirmed worker retirement before replacement.
+
+Use shared diagnostic snapshots and preserve original causes. Give each entry an independent diagnostic origin, including equal inputs, and let SDK output boundaries authorize and bound disclosure for the owning Attempt. Sensitivity classification alone grants no access. Each entry's feedback must retain its own authorized facts without borrowing another entry's diagnostic origin. Withhold secrets and arbitrary native exception text from public reports and interpreter history; do not introduce a provider-local diagnostic serializer.
+
+Use shared durable delivery for the exact selected terminal bytes. Its acknowledgement establishes durable local handoff; the API receipt establishes publication. Worker retirement is a separate fact. Delivery recovery must retain the selected result without repeating science, including when a handoff acknowledgement is lost.
+
+### 3.6 Bound admitted work
+
+Declare limits for candidate count, molecular/padded-batch work and serialized results. Select them against the supported deployment and keep one owner for admission.
+
+The inspected SDK permits **2 MiB per encoded process input/result**, while the Hub completion validator permits **786,432 result bytes**. Account for both. Bound entry/site counts and metadata before expensive execution, then enforce the actual serialized limit at encoding. [SDK process limits](https://github.com/numpde/nmr-provider-tools/blob/5cdb7000fa4054031d751633bb9747b8fd6cfff6/packages/provider-core/README.md) · [Completion validator](https://github.com/numpde/nmr-provider-tools/blob/5cdb7000fa4054031d751633bb9747b8fd6cfff6/packages/provider-core/src/provider_core/validation/upstream/nmr/v1/attempt_request.py)
+
+Keep training-size coverage distinct from declared deployment limits.
+
+**Basic candidate batches are required.** Combining independent Hub jobs into a shared batch is optional. If that becomes useful, use the existing SDK `BatchCall`.
+
+## 4. P0.3 — Use the established Hub architecture
+
+### 4.1 Keep ownership explicit
+
+| Owner | Responsibility |
+|---|---|
+| **Pinned upstream source** | Network definitions, feature semantics and native numerical operations. |
+| **Scientific adapter** | Preparation, nucleus routing, site interpretation and request correspondence. |
+| **Typed wire records** | Authoritative request/result structure and derived schemas. |
+| **Scientific binding** | Initialization, loaded model references, operation entry point and resource release. |
+| **SDK** | Process calls, job lifecycle, cancellation/retirement, serialization and delivery machinery. |
+| **Provider application** | Mapping a Hub job to the scientific operation and encoding its result. |
+| **Deployment declarations** | Artifacts, environment, device and resource allocation. |
+
+G01 supplies the useful binding pattern: lightweight imports in the provider process, scientific imports in the worker, retained initialized model state and a narrow conversion of known domain rejection. [G01 binding](https://github.com/numpde/magnet-deploy/blob/ceca0910c629bb92a9691d0a92df452d8f62ed54/models/g_01_nmr_forward/provider/magnet_provider_bindings/g_01_nmr_forward/scientific.py)
+
+Use `ExecutionSettings.open_process_call` with a `Contribution` and a typed prediction operation.
+
+The baseline should be a **serialized worker with a fixed six-model selection**. Prefer keeping selected models resident when the actual deployment accommodates them and its admitted work. Residency remains an implementation choice; complete nucleus coverage is the product requirement.
+
+If measured memory requires another policy, use the smallest explicit bounded loading policy that works. A generalized cache, eviction system or worker pool should require evidence of need.
+
+Initialization and readiness must agree with the offering’s claimed capabilities. Cleanup and uncertain completion remain owned by the SDK. [Managed process calls](https://github.com/numpde/nmr-provider-tools/blob/5cdb7000fa4054031d751633bb9747b8fd6cfff6/packages/provider-core/README.md)
+
+The provider adapter checks the supplied `report_condition.require_execution()` immediately before scientific dispatch after awaits. Permission is not retained across another await. Cancellation and shutdown use the existing managed-call and controller lifetimes: request stopping and join the original work and retirement through their owners. A cancelled waiter does not prove that native work stopped or permit releasing its inputs, claim or worker. Unconfirmed retirement remains explicitly owned through SDK settlement.
+
+### 4.2 Suggested repository boundaries
+
+The replacement file-by-file proposal and placement rationale are in `notes/001_repository_layout.txt`. It preserves the Chef/Mol separation of process composition (`main.py`), resident scientific hosting (`provider.py`) and per-Attempt behavior (`application.py`), together with the root Makefile's explicit inclusion of shared `hub.mk` and authored `make/model.mk`.
+
+Scientific release data, asset verification, typed contracts, graph preparation, numerical prediction and the SDK binding belong to `model/`. Shared build/deployment conventions remain under `compose/`, `builds/` and the release-managed `hub/`. Archive preparation uses a narrow domain recipe with released transfer/lifecycle owners; it does not copy the direct-file checkpoint recipe or encode release data in Python to suit a build helper.
+
+The binding uses SDK `open_verified_file` for selected checkpoint verification and same-handle loading. Resident-provider composition captures release settings through the shared configuration boundary; attribution stays in the existing README/source notices. These responsibilities need no separate asset abstraction or root attribution index. The layout also specifies improvements in safe admission recovery, cached operation, unchanged deployment, scientific-first qualification and measured work bounds.
+
+The proposal identifies actual consumers, placement precedents and conditional fit checks for every authored file. It starts with the two required runtime environments and the actual selected CUDA deployment. Prose interpretation and additional execution profiles retain their stated scope decisions. File count alone justifies neither merging an established boundary nor introducing a new one.
+
+Chef demonstrates the small managed-call composition and ordered request/reply contract. NMRNet++ contributes the discipline of attaching predictions to exact prepared sites. Its geometry and conformer machinery does not need to enter this provider. [Chef composition](https://github.com/numpde/chefnmr2-repro/blob/035752fa28ca9b0cebd4464dc1d92dbffe497767/containers/provider/provider.py) · [NMRNet++ correspondence](https://github.com/numpde/nmrnet-repro/blob/b236276a26baa90b3284379c33f2d3dbe1db8c07/nmrnet_provider/result.py)
+
+Explicit structured requests should reach the typed operation directly. If the existing interpreter handles prose instructions, it fills this same contract. Scientific semantics remain adapter responsibilities.
+
+## 5. P0.4 — Deliver a reproducible supported environment
+
+**Start this alongside scientific adaptation.**
+
+### 5.1 Pin assets and retain attribution
+
+Record the scientific source revision, release record, selected archive members, checksums and adapter changes. Acquire them through the existing workflow and install immutable runtime assets.
+
+Carry the upstream MIT code notice, CC BY 4.0 model attribution and relevant upstream notices in the delivered repository/image documentation. The release explicitly distinguishes the code and weight licences. [TU Wien Research Data](https://researchdata.tuwien.ac.at/records/3grjr-bv496?utm_source=chatgpt.com)
+
+Verify the bytes that will actually be decoded. Reuse an established verified-file or immutable-asset pattern and the most restrictive compatible checkpoint loading mode. If preparation is necessary, retain original and prepared identities within that workflow.
+
+Reported model identity should project the loaded selection.
+
+### 5.2 Resolve the interpreter and dependency intersection
+
+The inspected upstream environment pins **Python 3.13, Torch 2.11.0 and RDKit 2026.03.5**. RDKit is explicitly pinned because its CIP labelling and canonical ranks affect features. The inspected SDK requires **Python ≥3.14**, with the same pinned SDK/provider code in the supported parent/child process profile. [Upstream environment](https://github.com/KratenaLab/simply2d/blob/f9f4a6042d333ae41dbfbc167164d0c98185003f/environment.yml) · [SDK requirement](https://github.com/numpde/nmr-provider-tools/blob/5cdb7000fa4054031d751633bb9747b8fd6cfff6/packages/provider-core/pyproject.toml)
+
+Resolve the complete environment for the actual roles using the shared tooling. Seek the SDK-supported interpreter with the intended scientific package versions. If exact builds are unavailable, make the version or packaging choice explicit and qualify the affected behavior.
+
+The SDK’s native installation profile reduces dependencies; it does not create an older-interpreter bridge. A custom cross-version protocol would require a separate justification.
+
+Use one complete resolved lock per role. Keep the host-tool release and runtime SDK selection distinct. Acquire exact dependencies and build offline through the existing sequence:
+
+`packages/intent → packages/stage → packages/apply → packages/acquire → build`
+
+[Shared build workflow](https://github.com/numpde/nmr-provider-tools/blob/5cdb7000fa4054031d751633bb9747b8fd6cfff6/README.md)
+
+### 5.3 Preserve execution precision
+
+Use a declared CUDA deployment capable of all six native routes as the complete supported baseline:
+
+- Carbon and H use native FP32 inference.
+- The heteronuclear reference retains **FP32 model weights**, executes the encoder under **CUDA BF16 autocast**, converts embeddings to FP32 and runs the external head outside autocast.
+- Model, device and precision are explicit deployment facts.
+
+Uniformly converting the heteronuclear encoder to BF16 would be a different numerical implementation. A CPU route for those nuclei is another execution choice requiring evidence if offered. [Native heteronuclear execution](https://github.com/KratenaLab/simply2d/blob/f9f4a6042d333ae41dbfbc167164d0c98185003f/training/heteronuclei/predict_het_store.py)
+
+Measure actual memory with the selected models and representative admitted work. Use that to set operating bounds and residency. Download sizes alone do not determine device memory.
+
+### 5.4 Reuse normal containment and operations
+
+Keep scientific execution and checks in containers. Use the existing provider/worker separation, explicit Docker context, read-only assets, bounded scratch and declared CPU/GPU resources. Keep API credentials and network access with the components that require them.
+
+Acquire startup configuration once through `ConfigurationSnapshot` and decode that document into validated settings before constructing clients or scientific resources. The captured revision identifies those settings. Deployment configuration owns execution, admission, interpreter and resource allowances; use shared settings types and defaults for their existing contracts. Load reporting through the shared reporting loader for each new Attempt; active Attempts retain their captured reporting. Changes to startup clients, interpreter settings, model selection or process logging thresholds require an ordinary controlled restart.
+
+Include the prediction dependency closure. Paper figures, corpus curation and PDF extraction belong to other workflows.
+
+Use shared acquisition, build, model-check, deployment, status and shutdown commands. Existing repositories provide implementation patterns; copied declarations are not execution evidence for this environment.
+
+Consume released shared owners directly. Provider recipes supply scientific declarations and resource requirements; shared commands own configuration preflight, image selection, operation evidence, convergence and recovery. Offline startup admission must run against the selected images and actual file grants before stopping an incumbent. Routine installation and recovery must work through these commands, without hand-editing generated locks, inspecting raw queues or running provider-specific repair scripts. Keep generic lifecycle, retry, health-probe and cleanup implementations in their existing shared owners.
+
+## 6. P0.5 — Complete discovery and acceptance
+
+### 6.1 Make the capability usable
+
+Publish one coherent forward-prediction offering naming all six nuclei, selected subsets and the actual site semantics.
+
+The current SDK offering exposes an analysis-kind reference and description. Typed operation schemas serve the established tool/input path. Use these surfaces with a compact result-schema reference and examples. [SDK offering and input tools](https://github.com/numpde/nmr-provider-tools/blob/5cdb7000fa4054031d751633bb9747b8fd6cfff6/packages/provider-core/README.md)
+
+Document the input fields, solvent behavior, result meanings, actual limits, selected release, licences and supported runtime. Include a single-structure example and a candidate collection with repeated structures under different conditions.
+
+The operating instructions should cover the normal start, status, model-check and stop commands.
+
+### 6.2 Attach focused evidence to the changes
+
+| Changed boundary | Required evidence |
+|---|---|
+| **Model routing** | Every selected nucleus executes its intended checkpoint and normalization. |
+| **Preparation and packing** | Relevant native features, encodings and unrounded outputs survive the adaptation, with stated tolerances. |
+| **Site meaning** | Carbon sites, H parents/counts and heteronuclear groups resolve to the interpreted graph. |
+| **Candidate identity** | Repeated structures, differing solvents, reordered work and a rejected entry preserve neighboring outcomes. |
+| **Applicability** | Missing target sites and unsupported preparation have explicit outcomes. |
+| **SDK integration** | A real Hub job returns the intended report; subsequent work reuses the managed worker correctly; retirement completes. |
+| **Configuration** | Startup settings and revision come from one capture; a reporting update affects the next Attempt while an active Attempt keeps its snapshot. Invalid configuration fails preflight before stopping the incumbent. |
+| **Dispatch and retirement** | Revocation or cancellation during preparation prevents dispatch. Cancellation during execution retains the original work and resources until SDK settlement; following work starts only when the managed worker is ready. |
+| **Input ownership** | Foreign or reused preparation is refused. Malformed structured input stays on the structured path, including when prose interpretation is available. |
+| **Replay and delivery** | A missing reply or partial execution does not repeat science. Delivery failure or lost handoff acknowledgement preserves the selected terminal bytes; evidence distinguishes local durable handoff, API publication and retirement. |
+| **Safe admission recovery** | Confirmed pre-dispatch capacity/unavailability refusals can recover through bounded SDK policy and dispatch once. Uncertain execution, cleanup failure and partial collections do not replay science. |
+| **Diagnostic disclosure** | Entry diagnostics retain their own origins and useful authorized facts across worker transport and output projection; foreign-Job facts, private native text and secrets remain withheld from public results and any interpreter history. |
+| **Deployment** | Actual artifacts, versions, device and resource behavior are recorded for the built images. |
+| **Maintenance and operator burden** | After documented host provisioning, fresh setup, routine update, unchanged deployment and supported failure recovery use ordinary shared commands. Record any remaining manual repair or coordinated policy edits as an unresolved acceptance gap. Reuse shared qualification evidence and demonstrate the actual provider composition. |
+
+A small fixture set can cover several rows. Exercise the real provider adapters and replace only the smallest external ports needed for fault injection. Assert completion at the owner of each fact using synchronization and joins. Generic SDK behavior stays qualified in the SDK suite; provider checks establish its actual composition here. Expose the focused checks through the normal shared test command and keep default checks independent of credentials, external interpreters, checkpoints and GPUs. Add regressions for actual port bugs.
+
+MolDeTr’s real-model check provides a useful pattern: published-reference assertions, SDK execution, warm reuse, a rejected item among valid ones and retirement evidence. Apply that approach to the relevant Simply2D boundaries. [MolDeTr model check](https://github.com/numpde/moldetr-repro/blob/f12ab41dfeed898e1cd1367ac24409ceac7a30d7/tests/model/check.py)
+
+Checks requiring checkpoints or a GPU must fail clearly when those prerequisites are absent. Lightweight source checks carry a separate claim. Upstream evidence supplies numerical references; the integration checks establish that our changed paths preserve them.
+
+## 7. Work order and completion
+
+Proceed in three coordinated streams:
+
+1. **Scientific adapter and contract:** six fixed routes, prediction-specific preparation, site meaning and ordered collections.
+2. **Runtime and artifacts:** selected release acquisition, interpreter/package compatibility and the scientific image.
+3. **Provider composition:** typed operation, existing SDK and ordinary Hub application.
+
+Integrate them into one supported deployment. Keep commits coherent around the behavior introduced, with rationale, checks and remaining limits. Evidence accompanies the relevant changes.
+
+Apply these dos and don'ts throughout the work. They guide implementation choices within the contracts above; satisfy them through existing owners and commands.
+
+| Concern | Do | Don't |
+|---|---|---|
+| **Shared ownership** | Put a common correction in its SDK or nmr-input owner when applicable, qualify this consumer and remove displaced local machinery. | Copy a shared implementation, retain a forwarding layer without a consumer need, or call adoption complete while competing owners remain. |
+| **Configuration and limits** | Capture settings once, forward existing settings types and expose deployment resource policy through the owning configuration. Keep format-defined constants with their decoder. | Add a parallel loader, reread settings into mixed revisions, hardcode operational allowances beside configurable APIs, or make every constant a setting. |
+| **Scientific scope** | Implement the six routes, exact preparation and usable atom/group correspondence. Add machinery only when measured requirements need it. | Build a registry, cross-version protocol, generalized model cache or worker pool for hypothetical extensions. |
+| **User contract** | Use one ordered entry collection, simple fields and typed outcomes. Derive packing, windows and other execution details internally. | Preserve an unnecessary interface variant or expose internal preparation objects merely because a sibling or upstream CLI has them. |
+| **Failures and recovery** | Preserve original causes, entry scope and unresolved execution. Let managed calls and durable delivery settle their original work. | Mask operational failures as invalid input, retry a missing reply, replay a partial collection or infer retirement from a waiter returning. |
+| **Compatibility** | Keep supported cases usable with an actionable warning when that adequately describes a known limitation. Refuse genuine correctness, integrity and ownership failures. | Raise runtime minimums or add admission gates solely to improve a review score or avoid explaining a supported limitation. |
+| **Artifacts and rollout** | Use released tools, exact consumed assets and complete role locks through normal commands. Track host-tool adoption, built images and live acceptance separately. | Hand-edit generated selections, import a sibling checkout at runtime, or describe a pin update or successful build as deployed scientific qualification. |
+| **Code and diagnostics** | Put Python in named functions at its existing owner. Make errors identify the failed operation and useful authorized facts; keep private evidence protected. | Embed substantial Python in shell strings, add a generic error framework, publish raw native text or treat renaming alone as improved error reporting. |
+| **Verification** | Exercise real adapters and ordinary entrypoints with the smallest decisive checks. Reuse SDK evidence, add a regression for an actual missing contract and broaden for relevant failures or capability changes. | Duplicate shared proofs, freeze incidental prose or private shapes, rerun the full suite after every small edit, or use test counts and panel scores as completion evidence. |
+| **Routine operation** | Make setup, update, convergence, status and supported recovery work through shared commands. Use existing dated runs and retention owners; retain durable scientific assets and unresolved evidence. | Add a repair command or manifest just for rollout proof, require operators to inspect raw queues, perform global pruning or leave temporary-run housekeeping to the user. |
+
+Judge progress by working scientific capability, responsibilities removed, fewer recurring manual steps and fewer places that must change together. A smaller slice is complete only for its stated scope; remaining adoption or recovery gaps stay explicit.
+
+**P0 is complete when:**
+
+- All six released capabilities are callable through the Hub.
+- Single structures and ordered collections preserve every occurrence and its conditions.
+- Every returned value has an unambiguous atom, parent or group meaning.
+- Scientific rejection and operational uncertainty retain distinct meanings.
+- Source, checkpoints, environment and licences are traceable.
+- The actual job path, repeat use and retirement have been exercised.
+- Ordinary commands cover configuration, startup, status, shutdown and supported recovery; the focused fault checks establish no scientific replay or unauthorized disclosure.
+- Routine operation requires no provider-specific repair procedure or duplicated policy maintenance; remaining manual work and its owner are documented.
+- Users and agents have enough discovery information and examples to use the provider.
+
+Any delayed nucleus remains explicit unfinished scope. If effort must be reduced, remove optional ranking, platform generalization and speculative optimization while preserving this complete provider.

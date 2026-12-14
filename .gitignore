@@ -1,0 +1,12 @@
+# Local operator inputs and shared-owner run/asset output.
+/.idea/
+/.agents/
+/.codex/
+/.aws/
+/tmp/
+/data/
+/secrets/
+.env
+.env.*
+__pycache__/
+*.py[cod]

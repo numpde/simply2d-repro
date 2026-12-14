@@ -1,0 +1,3 @@
+[submodule "simply2d-upstream"]
+	path = model/upstream
+	url = https://github.com/KratenaLab/simply2d.git
