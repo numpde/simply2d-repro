@@ -3,24 +3,127 @@
 Six-nucleus chemical-shift prediction from an ordered collection of molecular
 structures and reported conditions. Carbon results identify carbon atoms;
 hydrogen results are attached-proton means; F/P/B/Si results identify native
-symmetry groups. The implementation and qualification are in progress.
+symmetry groups. The implementation is qualified on CPU against all six released
+checkpoints. Native CUDA BF16 and live Hub acceptance remain unperformed.
 
 The authoritative scientific scope is in
 [the implementation brief](notes/000_implementation_brief.txt). The
 [layout and panel record](notes/001_repository_layout.txt) distinguish proposed
 interfaces from implemented and qualified behavior.
 
-`make help` is the operator entrypoint. Shared acquisition, complete locks,
-offline builds, tests and deployment are supplied by the authenticated host hub.
-Select `DOCKER_CONTEXT`, `WHEELHOUSE`, `NETWORK_INTERFACE`, `PROFILE` and
-`DEPLOYMENT` explicitly for unattended operations. Credentials are provisioned
-outside Git; ordinary startup does not copy or rotate them.
+`make help` lists the maintained workflows. Host science dependencies are unnecessary.
+After cloning, initialize the exact source and install the authenticated shared hub:
+
+```sh
+make upstream/init
+make hub/setup
+```
+
+The committed locks are operator inputs. Resolve new dependencies only when
+maintaining those locks (`packages/stage`, review, then `packages/apply`). Normal
+setup acquires the exact locked bytes and builds offline:
+
+```sh
+make images/acquire DOCKER_CONTEXT=science NETWORK_INTERFACE=tun0
+make packages/acquire PROFILE=provider DOCKER_CONTEXT=science WHEELHOUSE=/home/ra/Downloads/wheelhouse NETWORK_INTERFACE=tun0
+make packages/acquire PROFILE=worker-cuda DOCKER_CONTEXT=science WHEELHOUSE=/home/ra/Downloads/wheelhouse NETWORK_INTERFACE=tun0
+make weights/download DOCKER_CONTEXT=science NETWORK_INTERFACE=tun0
+make build PROFILE=provider DOCKER_CONTEXT=science WHEELHOUSE=/home/ra/Downloads/wheelhouse
+make build PROFILE=worker-cuda DOCKER_CONTEXT=science WHEELHOUSE=/home/ra/Downloads/wheelhouse
+make test/provider DOCKER_CONTEXT=science
+make test/unit DOCKER_CONTEXT=science
+make test/model DOCKER_CONTEXT=science
+```
+
+Choose the actual Docker context and wheel pool for your host; acquisition
+commands that expose `NETWORK_INTERFACE` require its explicit selection.
+`upstream/init` uses Git's host-network configuration.
+`worker-cuda` names the locked Torch build; CPU qualification uses that same image
+without a GPU grant. `test/model` needs all six acquired checkpoints, compares
+independent native CPU predictions and exercises the SDK runner. It does not
+establish parity with the published heteronuclear CUDA BF16 route. Default
+provider/unit tests need no checkpoints, credentials or GPUs.
+
+Assets and resumable partials stay in `data/checkpoints`, outside transient runs.
+`weights/download` resumes through the shared transfer owner; completed files are
+verified and preserved. `make weights/check DOCKER_CONTEXT=science` verifies them
+offline. Runs retain their evidence under `tmp/`; use the shared cleanup commands.
+
+The localhost deployment is a CPU qualification topology. Before API startup,
+provision its API credential at
+`/home/ra/.local/share/nmr/credentials/nmr.localhost/dev-local/simply2d-fw-a/credential.json`,
+the API trust certificate at `secrets/localhost/api-ca.pem`, and the shared API
+proxy/outbox volumes named in `deployments/localhost/provider.yaml`. These belong
+to the maintained NMR API provisioning lane; startup mounts them directly.
+No credential has been created and no API service has been deployed by this integration.
+
+```sh
+make config DEPLOYMENT=localhost DOCKER_CONTEXT=science
+make up DEPLOYMENT=localhost DOCKER_CONTEXT=science
+make status DEPLOYMENT=localhost DOCKER_CONTEXT=science
+make down DEPLOYMENT=localhost DOCKER_CONTEXT=science
+```
+
+The shared deployment owner runs offline admission before replacing a service.
+Normal status, cooperative shutdown, delivery recovery and confirmed admission
+retries stay with the SDK. Scientific failures are never automatically replayed.
+
+## Request and result
+
+Send structured JSON. A single molecule is a one-entry collection:
+
+```json
+{"entries":[{"smiles":"COc1ccc(F)cc1","nuclei":["13C","1H","19F"],"solvent":"CDCl3"}]}
+```
+
+The collection preserves repeated structures and labels under separate conditions:
+
+```json
+{"entries":[
+  {"entry_id":"candidate-7","smiles":"CCO","nuclei":["13C","1H"],"solvent":"CDCl3"},
+  {"entry_id":"candidate-7","smiles":"CCO","nuclei":["13C","1H"],"solvent":"DMSO-d6"}
+]}
+```
+
+The SDK derives the input schema from `model/wire.py`; unrecognized fields or
+nuclei are rejected. Prose interpretation is not configured. Native solvent
+normalization distinguishes unknown, named and other/mixed solvents. Each loaded
+model reports whether it actually consumes solvent conditioning.
+
+`simply2d.prediction.v1` returns one entry outcome per occurrence, in input order.
+Each prepared entry accounts for every selected nucleus. Unsupported molecules
+retain explicit entry rejections; absent target sites produce `no_eligible_sites`.
+A nonfinite scientific value produces `model_failed` for its nucleus, without
+clipping neighboring predictions. Uncertain worker completion remains unresolved
+through SDK handling.
+
+Site `atom_refs` resolve to generated map numbers in `mapped_smiles`. Source atom
+indices are zero-based RDKit parse indices with explicit H retained; original
+caller maps remain separate metadata and do not influence scientific features.
+Removed explicit H indices are attached to their surviving parent. Implicit H
+has a parent/count, without invented source indices. Carbon sites carry atom
+shifts, H sites carry attached-proton means including H-bearing heteroatoms, and
+F/P/B/Si sites carry means over native symmetry-equivalent target atoms. These
+are not resolved proton assignments, J couplings, multiplets or peak matching.
+
+The current CPU policy permits 32 entries, 4,096 SMILES bytes per entry, 128 source
+atoms and graph nodes per molecule, and 1,024 total graph nodes. It also bounds
+preparation by the sum of cubed graph sizes (8,388,608), route-specific padded
+attention pairs (1,048,576), batch size (8), encoded process input (65,536 bytes)
+and result bytes (786,432). These allowances combine; satisfying the entry count
+alone does not guarantee admission. Actual checkpoint checks passed three 128-node
+graphs on all six routes, an eight-graph 800-node batch near the preparation cap,
+and 32 entries totalling 1,024 nodes on the C/H routes. Observed qualification
+process peak RSS was about 2.66 GiB within the 8 GiB container grant. These are
+measured boundary workloads, not an exhaustive saturation of every byte limit.
 
 ## Source and attribution
 
 Native source: https://github.com/KratenaLab/simply2d at the committed
 `model/upstream` Gitlink. Its MIT notice remains with the source.
 Released models: https://researchdata.tuwien.ac.at/records/3grjr-bv496,
-under the publisher's CC BY 4.0 data/model terms. Model preparation preserves
-the original source identities and notices. These upstream terms do not select
+under the publisher's CC BY 4.0 data/model terms. The worker image carries the upstream MIT notice and README at
+`/usr/share/doc/simply2d/`. Reports identify the exact verified model members.
+The publisher and authors retain attribution for the models; see the record above
+and https://creativecommons.org/licenses/by/4.0/. These upstream terms do not select
 a licence for newly authored integration code.

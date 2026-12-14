@@ -1,10 +1,10 @@
 # Simply2D repository layout: consumer and placement rationale
 
-This replaces the withdrawn tree proposal. It is a proposed implementation layout, not a claim that images, model assets or deployment settings exist. The implementation brief is at `notes/000_implementation_brief.txt`.
+This is the implemented layout and its placement rationale. CPU implementation and qualification are complete for the scope recorded below; live Hub acceptance and native CUDA BF16 qualification remain open. The implementation brief is at `notes/000_implementation_brief.txt`. Historical panel rounds retain their original scope and verdicts.
 
 ## Basis: preserve working boundaries before choosing filenames
 
-The nearest application precedents are ChefNMR2 and MolDeTr: `model/` holds the scientific binding/contracts, `containers/provider/` holds the Hub application, and `make/model.mk` exposes scientific qualification through the shared transaction owner. Their root Makefiles include both the release-generated `hub/bootstrap/tools/hub.mk` and the authored `make/model.mk`. This proposal keeps that boundary.
+The nearest application precedents are ChefNMR2 and MolDeTr: `model/` holds the scientific binding/contracts, `containers/provider/` holds the Hub application, and `make/model.mk` exposes scientific qualification through the shared transaction owner. Their root Makefiles include both the release-generated `hub/bootstrap/tools/hub.mk` and the authored `make/model.mk`. The implementation keeps that boundary.
 
 SECS demonstrates separate `.mk` files for substantial scientific recipes. NMRNet demonstrates that archive acquisition and selected-member preparation are a genuine domain recipe, while the shared owner handles transfer, captured source, worker lifetime and publication. These are reasons to reuse particular boundaries, not reasons to copy every directory from either repository.
 
@@ -14,9 +14,9 @@ The shared `hub.mk` currently discovers `compose/images.yaml`, `compose/test.yml
 
 Each retained file is marked **Direct** or **Adapted** against specific inspected sources. Direct means the responsibility and placement are inherited; Adapted means the row explains a required Simply2D change. Neither label establishes runtime qualification.
 
-Attribution stays with the root README, source-specific fixture README and original upstream notices. Startup selection stays with the resident-provider composition. The binding uses `provider_core.verified_file.open_verified_file` for same-handle digest verification. Required integrity cases exercise that binding and archive preparation rather than a new asset abstraction. Read-only publication/ownership must still protect verified bytes from in-place modification.
+Attribution stays with the root README and original upstream notices, which are delivered in the worker image. Process startup captures the release once and passes it into resident-provider composition. The binding uses `provider_core.verified_file.open_verified_file` for same-handle digest verification. Required integrity cases exercise that binding and its selected checkpoint inputs rather than a new asset abstraction. Read-only publication/ownership must still protect verified bytes from in-place modification.
 
-## Proposed tree
+## Implemented tree
 
 `[generated]` and `[upstream]` are dependency-owned contents. Their exact membership comes from the selected release manifest and Git revision. The shared Make fragment is shown explicitly because it is part of the command interface.
 
@@ -28,19 +28,13 @@ simply2d-repro/
 ├── .gitmodules
 ├── hub/
 │   ├── release.json                                  [generated]
-│   └── bootstrap/                                    [generated]
+│   └── bootstrap/                                    [generated release closure]
 │       ├── acquisition-manifest.json
-│       ├── tools/
-│       │   └── hub.mk
-│       └── ... selected release's cold dependency closure
+│       └── tools/hub.mk
 ├── builds/
 │   ├── wheelhouse-release.json                       [generated]
-│   ├── provider/
-│   │   ├── pyproject.toml
-│   │   └── wheelhouse.lock                           [generated]
-│   └── worker-cuda/
-│       ├── pyproject.toml
-│       └── wheelhouse.lock                           [generated]
+│   ├── provider/{pyproject.toml,wheelhouse.lock}
+│   └── worker-cuda/{pyproject.toml,wheelhouse.lock}
 ├── make/
 │   ├── model.mk
 │   ├── deploy.sh
@@ -52,12 +46,10 @@ simply2d-repro/
 │   ├── inference.yaml
 │   ├── provider.yaml
 │   └── test.yml
-├── deployments/
-│   └── <deployment>/
-│       ├── compose.yaml
-│       ├── provider.yaml
-│       └── config/
-│           └── provider.toml
+├── deployments/localhost/
+│   ├── compose.yaml
+│   ├── provider.yaml
+│   └── config/provider.toml
 ├── model/
 │   ├── .dockerignore
 │   ├── release.toml
@@ -65,51 +57,43 @@ simply2d-repro/
 │   ├── input.py
 │   ├── predict.py
 │   ├── binding.py
-│   └── upstream/                                     [upstream Git submodule]
+│   └── upstream/                                     [pinned Git submodule]
 ├── containers/
+│   ├── worker/Dockerfile
 │   └── provider/
 │       ├── .dockerignore
 │       ├── main.py
 │       ├── provider.py
 │       ├── application.py
-│       └── about/
-│           ├── provider.md
-│           └── hello.md
+│       └── about/{provider.md,hello.md}
 ├── tests/
+│   ├── README.md
+│   ├── __init__.py
 │   ├── unit/
+│   │   ├── scientific_cases.py
 │   │   ├── normative/
-│   │   │   ├── test_input.py
-│   │   │   └── test_prediction.py
+│   │   │   ├── test_preparation_contract.py
+│   │   │   └── test_prediction_contract.py
 │   │   └── adversarial/
-│   │       ├── test_input.py
-│   │       └── test_binding.py
+│   │       ├── test_preparation_contract.py
+│   │       ├── test_prediction_contract.py
+│   │       └── test_checkpoint_contract.py
 │   ├── provider/
-│   │   ├── provider_fixtures.py
-│   │   ├── normative/
-│   │   │   └── test_provider.py
-│   │   └── adversarial/
-│   │       └── test_provider.py
-│   ├── operator/
-│   │   ├── normative/
-│   │   │   └── test_makefile.py
-│   │   └── adversarial/
-│   │       └── test_deployment.py
-│   ├── model/
-│   │   └── check.py
-│   └── fixtures/
-│       └── simply2d/
-│           ├── README.md
-│           └── cases.json
+│   │   ├── session_cases.py
+│   │   ├── normative/{__init__.py,test_session_contract.py}
+│   │   └── adversarial/{__init__.py,test_session_contract.py}
+│   ├── operator/{__init__.py,test_configuration.py}
+│   └── model/{test_native_cpu.py,test_managed_cpu.py}
 └── notes/
-    ├── 000_implementation_brief.txt                   [move existing file]
-    └── 001_repository_layout.txt                      [this note]
+    ├── 000_implementation_brief.txt
+    └── 001_repository_layout.txt
 ```
 
-`<deployment>` is the one actual selected CUDA deployment, not a directory to create literally or an invented host. Its name, GPU identity, API origin and credential principal must come from the chosen deployment. Add a second environment directory only when another host/environment is actually supported. CPU-safe unit checks can run in the scientific image without GPU grants; this does not create a CPU prediction offering or require a CPU role lock.
+`localhost` is the implemented CPU qualification topology. The `worker-cuda` name identifies its locked Torch build; CPU qualification uses the same image without a GPU grant or a second scientific environment. A CUDA host/deployment remains conditional on actual selection and qualification. Durable public assets live in ignored `data/checkpoints`, not in source snapshots or image layers.
 
 ## File-by-file decisions
 
-Proposed paths below are relative to `/home/ra/repos/simply2d-repro`; precedent paths are absolute. Each row names the consumer, source file, classification and reason for the location. The test layout follows the two nearest providers' existing suite selections rather than inventing a new discovery convention.
+Paths below are relative to `/home/ra/repos/simply2d-repro`; precedent paths are absolute. Each row names the consumer, source file, classification and reason for the location. The test layout follows the two nearest providers' existing suite selections rather than inventing a new discovery convention.
 
 ### Root and released tools
 
@@ -138,27 +122,28 @@ Proposed paths below are relative to `/home/ra/repos/simply2d-repro`; precedent 
 
 | File | Consumer and responsibility | Placement and precedent |
 |---|---|---|
-| `make/model.mk` | Root Make includes the model-specific `weights/download`, `weights/check`, `weights/extract` and `test/model` recipes, with explicit engine/route/profile selections. | **Direct** — `/home/ra/repos/chefnmr2-repro/make/model.mk`. Chef/Mol already place model qualification here; SECS groups scientific recipe families in `make/*.mk`. This is the stable public recipe boundary even when the first implementation is short. It delegates effects rather than parsing metadata or selecting a second engine. |
+| `make/model.mk` | Root Make includes the model-specific `weights/download`, `weights/check` and `test/model` recipes, with explicit engine/route/profile selections. | **Direct** — `/home/ra/repos/chefnmr2-repro/make/model.mk`. Chef/Mol already place model qualification here; SECS groups scientific recipe families in `make/*.mk`. This is the stable public recipe boundary even when the first implementation is short. It delegates effects rather than parsing metadata or selecting a second engine. |
 | `make/deploy.sh` | Shared `hub.mk` currently invokes this hook for `up/down/config/status/logs`. It supplies domain composition/admission callbacks. | **Direct** — `/home/ra/repos/chefnmr2-repro/make/deploy.sh`. This path is an actual shared interface. Adapt the Chef-style hook; source the released deployment owner and add no private drain, retry, signal or container loop. |
 | `make/deployment.py` | The shell hook consumes literal Compose arguments and probe projections based on rendered services and verified image facts. | **Direct** — `/home/ra/repos/chefnmr2-repro/make/deployment.py`. Pure Python projection is distinct from shell effect ownership. Keep it with the consuming host recipe, as Chef/Mol do; reuse shared grant/image projectors. |
-| `make/weights.sh` | Model recipes need one fixed archive acquire/check/extract sequence under the shared operation/acquisition owners. | **Adapted** — `/home/ra/repos/nmrnet-repro/tools/artifacts.sh`; `/home/ra/repos/chefnmr2-repro/make/prepare_antlr.sh`. This is a real domain difference from the sibling direct-file `weights.sh` front end. Keep the recipe beside `model.mk`, following the existing shell/Python host split. NMRNet's `tools/artifacts.sh` is the archive precedent; do not copy its generic lifecycle implementation. |
-| `make/weights.py` | The recipe needs named Python commands to read the captured release selection, call the released transfer function and select/prepare the exact members. | **Adapted** — `/home/ra/repos/nmrnet-repro/tools/artifacts.py`; `/home/ra/repos/chefnmr2-repro/make/prepare_antlr.py`. Archive preparation is a build/maintenance program, not a live provider responsibility. Keep substantial Python out of shell strings. Delegate resume/HTTP/hashing-publication mechanics to the released owner and native libraries. |
+| `make/weights.sh` | Model recipes need one fixed selected-member acquire/check sequence under the shared operation/acquisition owners. | **Adapted** — `/home/ra/repos/nmrnet-repro/tools/artifacts.sh`; `/home/ra/repos/chefnmr2-repro/make/prepare_antlr.sh`. This is a real domain difference from the sibling direct-file `weights.sh` front end. Keep the recipe beside `model.mk`, following the existing shell/Python host split. NMRNet's `tools/artifacts.sh` is the archive precedent; do not copy its generic lifecycle implementation. |
+| `make/weights.py` | The recipe needs named Python commands to read the captured release selection, call the released transfer function and select the exact members. | **Adapted** — `/home/ra/repos/nmrnet-repro/tools/artifacts.py`; `/home/ra/repos/chefnmr2-repro/make/prepare_antlr.py`. Scientific acquisition is a build/maintenance program, not a live provider responsibility. Keep substantial Python out of shell strings. Delegate resume/HTTP/hashing-publication mechanics to the released owner and native libraries. |
 
-An asset recipe here does not imply a new asset image, a new downloader, or a separate checkpoint schema. Use the declared acquired Python base for standard-library archive work and the scientific environment only if checkpoint preparation actually needs it. The released `fetch_sized_artifact` already owns resumable sized transfers and full-size partial recovery. Reuse it instead of borrowing the older fixed direct-file transfer loop or NMRNet's local ZIP-policy implementation.
+An asset recipe here does not imply a new asset image, a new downloader, or a separate checkpoint schema. Use the declared acquired Python base for standard-library verification/selection work and the scientific environment only if checkpoint preparation actually needs it. The released `fetch_sized_artifact` already owns resumable sized transfers and full-size partial recovery. Reuse it instead of borrowing the older fixed direct-file transfer loop or NMRNet's local ZIP-policy implementation.
 
 ### Image, runtime and host configuration
 
 | File | Consumer and responsibility | Placement and precedent |
 |---|---|---|
+| `containers/worker/Dockerfile` | Shared build consumes a narrow assembly layer over its complete environment, with native script imports and the upstream MIT notice. | **Adapted** — released `images/python.Dockerfile` runner assembly. The generic target omits the required root notice; keep this actual assembly difference with the worker, without copying package installation or supervisor code. |
 | `compose/images.yaml` | Shared package/build owners discover image roles, immutable base/resolver identities, contexts and referenced locks here. | **Direct** — `/home/ra/repos/chefnmr2-repro/compose/images.yaml`. Preserve the existing discovery path and common image targets. No extra image/profile roster in Python or Make. |
-| `compose/inference.yaml` | Scientific startup and qualification need the runner, socket/scratch topology and read-only prepared assets. | **Direct** — `/home/ra/repos/chefnmr2-repro/compose/inference.yaml`. Separate scientific grants from API access as in Chef/Mol. Declare the actual upstream import path here if required by its script-style modules; do not depend on incidental import order. |
+| `compose/inference.yaml` | Scientific startup and qualification need the runner, socket/scratch topology and read-only verified checkpoints. | **Direct** — `/home/ra/repos/chefnmr2-repro/compose/inference.yaml`. Separate scientific grants from API access as in Chef/Mol. Declare the actual upstream import path here if required by its script-style modules; do not depend on incidental import order. |
 | `compose/provider.yaml` | API deployments need the application process, standard status declaration and shared proxy/outbox grants. | **Direct** — `/home/ra/repos/chefnmr2-repro/compose/provider.yaml`. Common API service topology belongs here. Mount the public model release declaration read-only so startup captures it as data, without changing the shared image recipe solely to install it. |
 | `compose/test.yml` | Shared `test.sh` discovers the declared normal/adversarial provider/unit/operator suites and the real-model suite. | **Direct** — `/home/ra/repos/chefnmr2-repro/compose/test.yml`. Use the established filename and suite mechanism. Derive roles/grants from actual declarations, and separate GPU/live prerequisites from defaults. |
-| `deployments/<deployment>/compose.yaml` | Rendering selects the actual worker role, GPU, resource limits and prepared asset location. | **Direct** — `/home/ra/repos/chefnmr2-repro/deployments/localhost/compose.yaml`. These are deployment facts, not build dependencies or scientific algorithms. Keep the science-only overlay usable without API credentials. |
-| `deployments/<deployment>/provider.yaml` | Rendering grants that provider its public config, credential paths, trust and shared volume/GID bindings. | **Direct** — `/home/ra/repos/chefnmr2-repro/deployments/localhost/provider.yaml`. API grants remain separable from model checks. Files are provisioned outside Git and mounted directly; no startup secret copying. |
-| `deployments/<deployment>/config/provider.toml` | Shared startup/reporting loaders consume that environment's validated operational settings. | **Direct** — `/home/ra/repos/chefnmr2-repro/deployments/localhost/config/provider.toml`. Directory mounting supports atomic reporting replacement for later Attempts. Execution, interpreter-if-used, admission and resource policy have one configuration owner; the active Attempt keeps its snapshot. |
+| `deployments/localhost/compose.yaml` | Rendering selects the actual worker role, CPU/device grants, resource limits and verified checkpoint location. | **Direct** — `/home/ra/repos/chefnmr2-repro/deployments/localhost/compose.yaml`. These are deployment facts, not build dependencies or scientific algorithms. Keep the science-only overlay usable without API credentials. |
+| `deployments/localhost/provider.yaml` | Rendering grants that provider its public config, credential paths, trust and shared volume/GID bindings. | **Direct** — `/home/ra/repos/chefnmr2-repro/deployments/localhost/provider.yaml`. API grants remain separable from model checks. Files are provisioned outside Git and mounted directly; no startup secret copying. |
+| `deployments/localhost/config/provider.toml` | Shared startup/reporting loaders consume that environment's validated operational settings. | **Direct** — `/home/ra/repos/chefnmr2-repro/deployments/localhost/config/provider.toml`. Directory mounting supports atomic reporting replacement for later Attempts. Execution, interpreter-if-used, admission and resource policy have one configuration owner; the active Attempt keeps its snapshot. |
 
-Do not create `compose/weights.yaml` just to resemble the direct-file recipe. The selected archive recipe already has a shared acquisition entrypoint and may pass explicit bounded task grants, as NMRNet does. Add a Compose asset-task declaration only if a real service topology needs it; do not maintain the same grants in both a script and YAML.
+Do not create `compose/weights.yaml` just to resemble the direct-file recipe. The selected-member recipe already has a shared acquisition entrypoint and may pass explicit bounded task grants, as NMRNet does. Add a Compose asset-task declaration only if a real service topology needs it; do not maintain the same grants in both a script and YAML.
 
 The base plan uses the shared provider/runner image targets. There is no empty `containers/worker/` or copied worker Dockerfile. Source import closure and delivery of original licence notices are actual image-assembly requirements: qualify them against the common recipe and the pinned native source. If that exposes a missing capability, fix the common owner or add the smallest justified scientific assembly recipe from the supplied complete `environment`, as NMRNet does. That decision requires the concrete missing COPY/import/data consumer, not a general preference for either shared or local Dockerfiles.
 
@@ -166,24 +151,24 @@ The base plan uses the shared provider/runner image targets. There is no empty `
 
 | File | Consumer and responsibility | Placement and precedent |
 |---|---|---|
-| `model/release.toml` | Asset preparation and provider startup consume one declaration of the released archive, six member identities, nucleus routing and native inference policies. | **Adapted** — `/home/ra/repos/secs-repro/checkpoints/residual_augment_resolution_physics_finetune_20250708_1747/checkpoint.toml`; `/home/ra/repos/nmrnet-repro/artifacts/prediction-models.json`. This is scientific release data shared across environments. Keep it beside the model, not encoded in Python or copied into each host's TOML. Parse once at its owning boundary; pass the captured selection to the worker and project reported identity from the files actually loaded. Dimensions and normalization remain checkpoint-owned. |
+| `model/release.toml` | Asset acquisition and provider startup consume one declaration of the six released direct member identities, nucleus routing and native inference policies. | **Adapted** — `/home/ra/repos/secs-repro/checkpoints/residual_augment_resolution_physics_finetune_20250708_1747/checkpoint.toml`; `/home/ra/repos/nmrnet-repro/artifacts/prediction-models.json`. This is scientific release data shared across environments. Keep it beside the model, not encoded in Python or copied into each host's TOML. Parse once at its owning boundary; pass the captured selection to the worker and project reported identity from the files actually loaded. Dimensions and normalization remain checkpoint-owned. |
 | `model/wire.py` | Provider and worker consume the same typed request, result and scoped domain outcomes. SDK codecs derive schemas. | **Direct** — `/home/ra/repos/chefnmr2-repro/model/wire.py`. Shared process contracts belong beside the scientific binding, following Chef/Mol. Do not introduce parallel public request classes, JSON schema files or a custom serializer. |
 | `model/input.py` | Prediction consumes native graph features/encodings, per-occurrence conditions and source-to-model atom correspondence. | **Direct** — `/home/ra/repos/moldetr-repro/model/input.py`. Graph preparation owns these invariants and has direct unit consumers. It belongs with this model, not in Hub parsing or the spectral `nmr-input` package. Keep its prediction carrier private. |
 | `model/predict.py` | The contribution initializes the six native predictors and invokes their correct routes, precision and site reductions. | **Adapted** — `/home/ra/repos/magnet-deploy/models/g_01_nmr_forward/magnet/stairway/g_01_nmr_forward/predict.py`. Numerical prediction stays behind the heavy import boundary. Name the operation it owns. One common route implementation with declared selections avoids a module/registry per nucleus. |
 | `model/binding.py` | The resident provider imports the `Contribution`, constructor and typed operation. In the worker it opens selected checkpoints through SDK `open_verified_file`, passes those same handles to the native loader, and retains/releases initialized predictor resources. | **Direct** — `/home/ra/repos/chefnmr2-repro/model/binding.py`. This is the established provider/native boundary. Keep SDK lifecycle semantics in the SDK and model semantics in `predict.py`; retain partial initialization resources before loading can fail. |
 | `model/.dockerignore` | BuildKit consumes the actual model context. | **Direct** — `/home/ra/repos/chefnmr2-repro/model/.dockerignore`. Context exclusion is owned at its context root. Keep upstream as an explicit named Gitlink context; do not copy a whole checkout or introduce another source inventory. |
-| `model/upstream/` | Scientific imports consume the selected native source revision. | **Direct** — `/home/ra/repos/chefnmr2-repro/model/upstream`. The Gitlink preserves native ownership and provenance. A narrow reviewed collation/package adaptation belongs in the maintained pinned source, with its base/rationale recorded; do not apply a second local patch route as well. |
+| `model/upstream/` | Scientific imports consume the selected native source revision. | **Direct** — `/home/ra/repos/chefnmr2-repro/model/upstream`. The Gitlink preserves native ownership and provenance. Native source remains unchanged: the prediction carrier uses the existing unlabeled representation and the assembly layer delivers its import closure and notice. No fork, patch queue or monkeypatch is introduced. |
 
 Pinned upstream inspection confirms the placement requirements: `predict.py` imports Pandas and the training Store and builds scratch records; `rdkit_cip_dump.py` uses canonical-mode initialization and imports `sgnn_reference` by a script-style name; `graphgps_het.collate` reads labels in its returned dictionary. These facts justify a prediction adapter and explicit worker import closure. They do not justify copying the CLI's scratch store, deduplication or process pool into the provider.
 
-`release.toml` remains an authored input. A captured startup value or prepared-release record is a derived snapshot with a clear lifetime, not another hand-maintained authority. The ordinary preparation command handles those snapshots and their hashes. No operator edits generated selection files or copies models into image layers.
+`release.toml` remains the authored selection. Shared configuration capture and operation records are derived evidence with bounded lifetimes. No second prepared-selection file is needed. Operators do not edit generated locks or copy model weights into image layers.
 
 ### Provider application
 
 | File | Consumer and responsibility | Placement and precedent |
 |---|---|---|
-| `containers/provider/main.py` | The image entrypoint captures configuration/reporting, composes API clients/policies and serves the announced offering. Offline admission follows the same startup settings. | **Direct** — `/home/ra/repos/chefnmr2-repro/containers/provider/main.py`. This is the shared provider target's entrypoint path and the process composition owner. It does not perform graph preparation or maintain a worker controller. |
-| `containers/provider/provider.py` | Application startup captures `model/release.toml` through the shared configuration boundary once, opens one resident managed call and retains that selection, host and reporting interface for per-Attempt Sessions. | **Direct** — `/home/ra/repos/chefnmr2-repro/containers/provider/provider.py`. Preserve the Chef/Mol boundary between resident scientific hosting and API process composition. Its distinct consumer is `application.open_application`; it need not invent a BatchCall to justify its existence. |
+| `containers/provider/main.py` | The image entrypoint captures configuration/reporting and the release selection once, binds their revisions into generation, composes API clients/policies and serves the announced offering. Offline admission follows the same startup settings. | **Direct** — `/home/ra/repos/chefnmr2-repro/containers/provider/main.py`. This is the shared provider target's entrypoint path and the process composition owner. It does not perform graph preparation or maintain a worker controller. |
+| `containers/provider/provider.py` | Consumes the release document already captured by main.py, validates scientific limits, opens one resident managed call and retains that selection, host and reporting interface for per-Attempt Sessions. | **Direct** — `/home/ra/repos/chefnmr2-repro/containers/provider/provider.py`. Preserve the Chef/Mol boundary between resident scientific hosting and API process composition. Its distinct consumer is `application.open_application`; it need not invent a BatchCall to justify its existence. |
 | `containers/provider/application.py` | SDK Sessions translate one acknowledged Job to the typed operation, enforce current dispatch permission and encode its trustworthy result or known failure. | **Direct** — `/home/ra/repos/chefnmr2-repro/containers/provider/application.py`. Per-Attempt ownership differs from both process startup and model residence. Keep it in the application so science has no API/signing/delivery responsibility. |
 | `containers/provider/about/provider.md` | The provider-directory description consumes general identity, scope and source/attribution information. | **Direct** — `/home/ra/repos/chefnmr2-repro/containers/provider/about/provider.md`. This is a distinct API presentation field, as in Chef/Mol. Keep it with the application data that the shared target already copies. |
 | `containers/provider/about/hello.md` | The analysis offering consumes the specific input contract, six-nucleus capability and actual site meanings. | **Direct** — `/home/ra/repos/chefnmr2-repro/containers/provider/about/hello.md`. Keep offering prose separate from provider identity because it has a distinct consumer. Derive capability fields from authoritative settings; do not create another routing table in prose templates. |
@@ -191,24 +176,27 @@ Pinned upstream inspection confirms the placement requirements: `predict.py` imp
 
 The file split follows process lifetime, resident-model lifetime and Attempt lifetime. File count is not its justification. The shared `ProcessCall` remains the actual setup/cancellation/retirement owner; these files compose it and supply domain decisions.
 
-### Tests and public reference data
+### Tests and reference production
 
-These are proposed first checks for actual boundaries, not a requirement for a test file corresponding to every production file. Existing shared fixtures/ports should be used where released; do not create a consumer-local copy of SDK lifecycle tests.
+The shared suite owner discovers these cases directly. Numerical references are generated by pinned upstream code independently of the adapter; a static fixture JSON/index has no consumer here and was omitted.
 
 | File | Consumer and responsibility | Placement and precedent |
 |---|---|---|
-| `tests/unit/normative/test_input.py` | The scientific unit suite checks supported native features, solvent normalization and correspondence through packing/reordering. | **Direct** — `/home/ra/repos/moldetr-repro/tests/unit/normative/test_input.py`. Input preparation is its subject. Normal/adversarial suite roots follow Chef/Mol's existing selections. |
-| `tests/unit/normative/test_prediction.py` | The unit suite checks the six route/normalization/site-meaning contracts against small controlled native ports. | **Adapted** — `/home/ra/repos/moldetr-repro/tests/unit/normative/test_binding.py`; `/home/ra/repos/nmrnet-repro/tests/integration/prediction_parity/test_prediction_model.py`. These are adapter semantics, not a substitute for real checkpoint parity. Keep them outside the GPU qualification program. |
-| `tests/unit/adversarial/test_input.py` | The adversarial suite checks unsupported/no-bond cases, explicit/isotopic H, caller maps and repeated conditions without lost occurrences. | **Adapted** — `/home/ra/repos/moldetr-repro/tests/unit/adversarial/test_input_binding.py`. These cases challenge the input/correspondence boundary; they do not require a new generic fuzzing framework. |
-| `tests/unit/adversarial/test_binding.py` | The unit suite exercises the actual binding with mismatched checkpoint identity, failed initialization and the same verified handles reaching the native loader. | **Direct** — `/home/ra/repos/chefnmr2-repro/tests/unit/adversarial/test_binding.py`. Check the binding's use of shared verification and retained resources; keep generic file-verifier and transfer tests in their SDK owners. |
-| `tests/provider/provider_fixtures.py` | The normal and adversarial provider suites share controlled scientific/transport ports around real application adapters. | **Direct** — `/home/ra/repos/chefnmr2-repro/tests/provider/provider_fixtures.py`. There are two actual consumers. Keep the fixture next to them and match the production port contracts; avoid a test-only production interface. |
-| `tests/provider/normative/test_provider.py` | Installed-provider checks cover composition, typed request/result use, retained resident call and per-Attempt settings. | **Direct** — `/home/ra/repos/chefnmr2-repro/tests/provider/normative/test_provider.py`. This is the Hub/science adapter boundary and the existing provider-suite discovery location. |
-| `tests/provider/adversarial/test_provider.py` | Installed checks cover cancellation/revocation, stale preparation, missing replies, known failure scope and authorized diagnostics. | **Direct** — `/home/ra/repos/chefnmr2-repro/tests/provider/adversarial/test_provider.py`. Exercise the same real Sessions with small external substitutions. Assert settlement at its actual owner, not a relay ACK or a sleep. |
-| `tests/operator/normative/test_makefile.py` | Host checks execute ordinary help and domain recipe dispatch, including the included `.mk` file and literal engine/route forwarding. | **Direct** — `/home/ra/repos/chefnmr2-repro/tests/operator/normative/test_makefile.py`. This is the new host entrypoint boundary. Do not create another Make parser or require a private helper spelling. |
-| `tests/operator/adversarial/test_deployment.py` | Host checks prove actual preflight refusal precedes incumbent stop and preserves the original cause. | **Adapted** — `/home/ra/repos/chefnmr2-repro/tests/operator/normative/test_deployment.py`; `/home/ra/repos/nmr-provider-tools/tests/repository/test_deployment.py`. The domain deployment adapter is its consumer. Shared controller cleanup and image retirement remain proved upstream. |
-| `tests/model/check.py` | The explicitly selected model lane uses actual six checkpoints/native references, ordered collections, managed-call warm reuse and joined retirement. | **Direct** — `/home/ra/repos/chefnmr2-repro/tests/model/check.py`. This needs the scientific environment and GPU and belongs in its existing model-check lane, invoked by `make/model.mk` through the shared test owner. |
-| `tests/fixtures/simply2d/README.md` | Fixture readers/regenerators consume authorship, source licences, native producer identity and justified tolerances. | **Adapted** — `/home/ra/repos/moldetr-repro/tests/fixtures/moldetr/README.md`. Provenance belongs beside that source collection. No second fixture index is needed before there is a second collection. |
-| `tests/fixtures/simply2d/cases.json` | Unit/model checks and live acceptance consume compact public requests with independently established expected values/statuses and reference provenance. | **Adapted** — `/home/ra/repos/secs-repro/tests/fixtures/challenges/cases.json`; `/home/ra/repos/chefnmr2-repro/tests/model/cases/batch.json`. Keep input and expected result together. It is reference data, not a runtime model-selection authority. Never generate expected numerical values from the adapter under test. |
+| `tests/unit/scientific_cases.py` | Both scientific suites share limits, real preparation and distinct numerical model ports. | **Adapted** — Chef/Mol test fixtures beside their consuming suites. A shared test helper belongs with the two suites, without adding production injection interfaces. |
+| `tests/unit/normative/test_preparation_contract.py` | CPU unit discovery checks native features, encodings, solvent handling, maps and occurrences. | **Adapted** — `/home/ra/repos/moldetr-repro/tests/unit/normative/test_input.py`; same preparation responsibility and suite placement. |
+| `tests/unit/normative/test_prediction_contract.py` | CPU unit discovery checks six-route normalization, eligibility, grouping and condition separation with controlled numerical ports. | **Adapted** — `/home/ra/repos/moldetr-repro/tests/unit/normative/test_binding.py`; model-boundary cases live beside the unit suite. |
+| `tests/unit/adversarial/test_preparation_contract.py` | Scientific boundary cases cover H handling, duplicate maps, unsupported graphs and work refusal before dense encoding. | **Adapted** — `/home/ra/repos/moldetr-repro/tests/unit/adversarial/test_input_binding.py`; challenge preparation with the actual adapter. |
+| `tests/unit/adversarial/test_prediction_contract.py` | Scientific boundary cases check nonfinite reductions, malformed numerical output, no clipping, no replay and result budgets. | **Adapted** — Chef/Mol adversarial model-binding cases; these are scientific adapter invariants, not a copy of SDK lifecycle tests. |
+| `tests/unit/adversarial/test_checkpoint_contract.py` | Tests the binding's use of verified opened inputs and retention of partial allocations. | **Adapted** — `/home/ra/repos/chefnmr2-repro/tests/unit/adversarial/test_binding.py`; shared verifier internals remain upstream. |
+| `tests/provider/session_cases.py` | Both installed provider suites use real SDK codecs/verified Job input and replace only the scientific-call port. | **Adapted** — `/home/ra/repos/chefnmr2-repro/tests/provider/provider_fixtures.py`; fixture ownership follows its two consumers. |
+| `tests/provider/normative/test_session_contract.py` | Installed provider discovery checks typed mapping, exact report/evidence bytes and per-Attempt reporting capture. | **Adapted** — `/home/ra/repos/chefnmr2-repro/tests/provider/normative/test_provider.py`; exercise the actual Session boundary. |
+| `tests/provider/adversarial/test_session_contract.py` | Checks malformed input, preparation custody, incomplete envelopes and SDK rejection/unresolved mapping. | **Adapted** — `/home/ra/repos/chefnmr2-repro/tests/provider/adversarial/test_provider.py`; local domain composition is its subject, not generic privacy/error infrastructure. |
+| `tests/operator/test_configuration.py` | The shared host suite checks real Make discovery and nested shipped CPU result budgets. | **Adapted** — `/home/ra/repos/chefnmr2-repro/tests/operator/normative/test_makefile.py`; there are two actual host checks, so no empty normal/adversarial folders are invented. |
+| `tests/model/test_native_cpu.py` | The explicit model suite compares all six real checkpoints with independent native references and representative limiting CPU collections. | **Adapted** — `/home/ra/repos/chefnmr2-repro/tests/model/check.py`; keep hardware/model prerequisites in the model lane and use existing unittest discovery rather than a new runner. |
+| `tests/model/test_managed_cpu.py` | The model suite exercises the actual Contribution via the installed SDK runner, warm reuse and observed retirement. | **Adapted** — Chef model qualification and released SDK runner interface. Its distinct consumer/proof is installed process composition; it does not implement a supervisor. |
+| `tests/README.md` | Test maintainers need focused selectors, port substitutions, reference provenance and the default/model prerequisite distinction. | **Adapted** — `/home/ra/repos/moldetr-repro/tests/fixtures/README.md`; place this guide at tests/ because its consumers span provider/unit/model cases and no standalone fixture collection exists. |
+| `tests/__init__.py`, `tests/operator/__init__.py` | Host discovery imports `tests.operator` from the captured repository root. | **Direct** — Python unittest discovery used by the shared suite; actual host checks prove this import path. Mark only the package chain that this consumer requires. |
+| `tests/provider/normative/__init__.py`, `tests/provider/adversarial/__init__.py` | Provider discovery recurses into and imports its two suites. | **Direct** — Chef/Mol unittest suite layout. Scientific unit suites instead declare each directory as its top level, so they need no invented marker chain. |
 
 Actual Hub Job acceptance is required by the brief. Use the maintained API client/acceptance lane for submission and readback with explicit test credentials, retaining its Job/Attempt receipt with the existing run. Do not pre-create another local signer, HTTP client or permanent live-test program merely to satisfy a proposed tree. If the integration needs provider-specific assertions beyond that maintained lane, place them in the provider suite and expose them through the shared test selection after identifying that concrete consumer.
 
@@ -216,15 +204,15 @@ Actual Hub Job acceptance is required by the brief. Use the maintained API clien
 
 | File | Consumer and responsibility | Placement and precedent |
 |---|---|---|
-| `notes/000_implementation_brief.txt` | Implementers and acceptance consume scope, scientific obligations and dos/don'ts. | **Adapted** — `/home/ra/repos/chefnmr2-repro/notes/001_chefnmr2_provider_plan_20261122.txt`; `/home/ra/repos/simply2d-repro/000_implementation_brief.txt`. Move the existing brief here when applying the layout, updating references and retaining one copy. It is a design record, unlike the root operational README. |
-| `notes/001_repository_layout.txt` | Review and implementation consume the tree's responsibility/placement decisions and explicit open fit checks. | **Adapted** — `/home/ra/repos/nmr-provider-tools/notes/156_shared_file_tree.txt`. This is the one active layout proposal. Update it to established implementation facts rather than creating a separate finished-tree inventory. |
+| `notes/000_implementation_brief.txt` | Implementers and acceptance consume scope, scientific obligations and dos/don'ts. | **Adapted** — `/home/ra/repos/chefnmr2-repro/notes/001_chefnmr2_provider_plan_20261122.txt`; `/home/ra/repos/simply2d-repro/000_implementation_brief.txt`. The existing brief was moved here with one copy retained. It is a design record, unlike the root operational README. |
+| `notes/001_repository_layout.txt` | Review and implementation consume the tree's responsibility/placement decisions and explicit open fit checks. | **Adapted** — `/home/ra/repos/nmr-provider-tools/notes/156_shared_file_tree.txt`. This is the one active layout and panel record, updated to implementation facts rather than duplicating a finished-tree inventory. |
 
 ## What is deliberately left conditional
 
 - Prose interpretation: the brief makes this optional. If required, adopt Chef/Mol's `containers/provider/job_input.py` and adjacent `prompts/interpreter.md` / `prompts/tools.toml` together. Bind their tools to the same `wire.py` contract. Do not silently weaken a later prose requirement or invent an independent parser.
 - More `.mk` files: introduce one for a distinct domain recipe family with a real consumer, as SECS does. Do not omit the present `model.mk` merely because the initial recipe is short, or manufacture `build.mk`/`deploy.mk` that duplicate `hub.mk`.
 - Worker Dockerfile, native packaging changes or a sanitizer environment: qualify the real import/notice/loading requirement first. A required concrete image adaptation is valid; a copied generic environment builder is not. No extra image or lock is assumed to be necessary in advance.
-- CPU prediction or another deployment: add it after its actual supported scope, native precision and target identity are established. A directory name is not qualification evidence.
+- Further CPU/CUDA deployments: add them only after supported scope, precision and target identity are established. The current localhost CPU scope is qualified by the receipts below; a directory name alone is not that evidence.
 - A repository-code `LICENSE`: this requires an actual licensing choice for the new authored code. Preserve upstream code/model notices independently; do not infer a new repository's licence from them.
 - Package markers or a root Python project: add only for an actual import, discovery or distribution requirement. Shared installed-module/test entrypoints do not justify a new packaging framework by themselves.
 
@@ -237,16 +225,16 @@ Actual Hub Job acceptance is required by the brief. Use the maintained API clien
 | Predictable routine maintenance | Keep maintainer pin/lock refresh separate from operator acquisition, offline build and deployment. Reuse shared image selection/convergence and status. | Cached setup/acquisition needs no fresh resolution; unchanged `up` preserves service identities; a remote API outage produces degraded status without forcing worker reload. |
 | Scientific proof before broad service work | Acquire/resolve alongside native adaptation. Establish correct six-route execution and mapping before treating a complete Hub composition as scientific success. | The existing model lane compares independently produced native references, then managed-call reuse/retirement; actual Hub acceptance follows through the maintained API lane. |
 | Measured work bounds | Choose limits from all six loaded routes, peak graph/padding work and complete report size. Use one admission owner and shared resource settings. | Representative maximum admitted collections fit measured memory and wire budgets; larger work is rejected before expensive execution with the actual limiting allowance. |
-| Focused consumer tests | Put selected-file integrity cases in binding tests, archive-selection cases with preparation, and generic transfer/verification/lifecycle proofs in SDK qualification. | A shared correction needs one implementation/proof plus consumer composition checks, not a copy of the SDK suite in each provider. |
+| Focused consumer tests | Put selected-file integrity cases in binding tests, native-reference cases in the model lane, and generic transfer/verification/lifecycle proofs in SDK qualification. | A shared correction needs one implementation/proof plus consumer composition checks, not a copy of the SDK suite in each provider. |
 
 Use these outcomes to choose between viable implementations. They introduce no new registry, repair command, status store, test runner or acceptance framework. Batch checks at changed capability boundaries; broaden only for relevant failures or new concerns.
 
 ## Maintenance and acceptance consequences
 
 1. Root Make exposes a known shared interface and an explicit scientific `.mk` module. A model recipe change stays with its owner; a shared workflow correction ships once in the shared release.
-2. The release selection is data. Archive preparation and startup consume the same captured declaration; runtime identity comes from verified loaded files. There is no manually synchronized Python/YAML/checksum inventory.
+2. The release selection is data. Selected-member acquisition and startup consume the same captured declaration; runtime identity comes from verified loaded files. There is no manually synchronized Python/YAML/checksum inventory.
 3. Native imports, data and licence delivery must be shown in the actual built worker. A tidy tree or a copied Dockerfile is not that evidence.
-4. Checkpoints and prepared scientific assets remain outside `tmp/` and are mounted read-only for inference. Shared dated runs own operation inputs, logs, outputs and genuine unresolved recovery state; their retention is not an operator chore.
+4. Checkpoints and scientific assets remain outside `tmp/` and are mounted read-only for inference. Shared dated runs own operation inputs, logs, outputs and genuine unresolved recovery state; their retention is not an operator chore.
 5. No local package resolver, HTTP/resume engine, generic ZIP parser, worker supervisor, durable outbox, image pruner, queue browser or repair ledger is introduced.
 6. Use the ordinary acquisition/build/config/test/up/status/down/recovery lanes after documented provisioning. Remaining manual repairs or coordinated policy edits are acceptance gaps, not instructions to hide in a longer README.
 
@@ -288,3 +276,33 @@ The pinned native store already represents unlabeled nodes with zero target valu
 ### Foundation audit, revision 43f672e plus role declarations
 
 Read-only reviewer panel_maintenance assessed shared-integration/maintenance/privacy evidence for the named foundation files, excluding earlier panel scores. Findings: keep the Gitlink as the sole imported-source revision owner; the redundant release.toml source_revision field was removed. The shared interface/dependency declarations are well placed, but scientific/test entrypoints are still incomplete in this slice. Ratings limited to this foundation: maintenance 8, shared integration 9, private evidence 4. The low evidence rating reflects absent implementation/diagnostic/live proof; it is not a whole-provider acceptance. Hub verification and ordinary upstream initialization passed. The copied maintainer-only packages/intent instruction failed and was removed from the consumer sequence; consumers use stage/apply/acquire/build.
+
+### Implementation review rounds, 2026-12-14
+
+Frozen source slices: `/tmp/simply2d-review-1` and `/tmp/simply2d-review-2` (review inputs only; durable implementation is the following Git commits). Code-only science review: complete capability 7, fidelity 8, integrity 7. Follow-up: 7, 8, 6; accepted group-mean overflow and oversized aggregate-refusal envelope findings. Acquisition review: babysitting 8, lifecycle/recovery 8, bounded reproducibility 8; shared transfer and retirement are appropriate, successful acquisition was then pending. Maintenance implementation review: maintenance 7, integration 9, provider evidence 5; accepted exact numerical output length, response/request completeness, known ScientificRejection handling and post-reduction finite checks. All scores are slice-only, not acceptance.
+
+Repairs: require one numerical output per batch node before slicing; retain native float32 group means and reject nonfinite reductions; validate returned occurrence count/order/conditions/selected nuclei before encoding; let aggregate ScientificRejection propagate through the SDK into normal AnalysisFailure rather than creating a second oversized response path. Unknown nucleus validation stays at the SDK codec boundary. The explicit user correction delegates privacy, diagnostics and error propagation to SDK infrastructure; do not duplicate their implementation or qualification suite locally. Tests cover provider/scientific responsibilities only.
+
+Actual acquisition completed under `tmp/20261214-184000-018028_weights-download`: all six direct publisher files passed exact byte-size and SHA-256 verification. Checkpoints and shared resumable partials live in `data/checkpoints`; no extraction step exists. Final public artifacts use 0444 and the public checkpoint directory 0755 so runtime UID65532 can read its read-only mount. Partial/lock files remain acquisition-owned. Package stage/apply succeeded for provider and worker-cuda, including intended Python3.14.10/Torch2.11.0+cu128/RDKit2026.3.5 intersection. Scientific package acquisition and actual execution remain pending at this record point.
+
+The worker needs an authored assembly Dockerfile because the released generic runner copies no upstream root licence notice. `containers/worker/Dockerfile` consumes the shared complete `environment`, copies only native modules plus upstream LICENSE/README, establishes their script import path and starts the SDK runner. It owns no dependency installation, custom supervisor or alternative package resolver. This is the concrete fit-gate exception anticipated above, with the mandatory MIT notice as its consumer.
+
+CPU qualification precedes selecting a CUDA host, per the user's clarification. The current localhost topology grants CPU only; `cpu-fp32` results do not claim parity with the published heteronuclear CUDA BF16 execution. CUDA qualification and live Hub acceptance remain separate unfulfilled acceptance evidence until performed. Prose interpretation remains optional; structured JSON uses the same typed operation directly.
+
+Review-3 verification found the accepted numerical/completeness/refusal repairs present with no new blocker in those points. No updated whole-system score was assigned. The operations review of the uncorrected deployment slice scored babysitting 7, lifecycle 8, bounded reproducibility 6: scientific results (786432) exceeded the encoded-operation result cap (262144), so startup would refuse the supplied config. This was accepted and repaired; all three scientific/operation/host result caps now agree at786432, with terminal allowance1048576. The operator budget regression passed. Read-only follow-up confirmed corrected budgets, single release/config capture, generation binding, directory-backed reporting replacement, CPU-only grants and real SDK-runner qualification ownership; execution still pending.
+
+Shared scientific package acquisition completed at `tmp/20261214-184421-787546_acquire`; offline provider build passed at `tmp/20261214-185440-530344_build`. Worker offline build is underway. No CUDA host selection, API credential issuance or live deployment has occurred.
+
+Installed default checks passed: provider 10 tests (`tmp/20261214-190220-123023_test`), scientific normative 10 (`tmp/20261214-190251-473546_test`), scientific adversarial16 (`tmp/20261214-190305-181866_test`). The initial real-model launch failed before any container started: its relative `data/checkpoints` bind resolved inside the captured source tree, where durable assets intentionally do not exist. The exact failed-operation engine inventory was empty. The shared recovery command with basename `RUN=20261214-190357-713532_test.in-progress` reconciled that wrapper at `tmp/20261214-190515-467813_reconcile`; no manual registry or container repair was added. Correction: `make/model.mk` derives the absolute durable checkpoint grant from REPOSITORY_ROOT and exports it to the common Compose test renderer; no operator selector or dependency on capture-directory depth is introduced. The repeated cached acquisition verified/preserved all six files and retired successfully at `tmp/20261214-190331-398228_weights-download`.
+
+### Fresh implementation assessment and CPU qualification
+
+Fresh read-only contexts assessed committed revision20c6331 without receiving prior verdicts. Science: usable capability8, fidelity8, input/result integrity8; no material CPU-slice defect found, with native CUDA BF16 and actual Hub acceptance explicitly unperformed. Maintenance: low maintenance9, shared integration9, provider-specific evidence8; source and actual receipts support use of SDK/hub owners, with no local controller/resolver/diagnostic serializer. Operations: least recurring babysitting6, lifecycle ownership8, bounded CPU execution7. Operations deductions concerned initial setup/launch failures, explicit host selections, missing maximal CPU and provisioned-live evidence. Adjudication: the failed asset bind and private-directory modes were actual one-time implementation bugs and have been repaired; context/interface/pool choices are intentional unattended authority inputs, not recurring repair chores. The reviewer subsequently confirmed that distinction. Generic SDK missing-reply/cancellation/privacy infrastructure is not requalified in this provider, per the explicit user instruction; no such local proof is claimed.
+
+Accepted CPU evidence gap was filled by executing `[128,96,96,96,96,96,96,96]` graphs on13C/1H (800nodes; preparation8,290,304 of8,388,608; eight-way128 padding) and32graphs of32nodes on13C/1H (max32entries and1024totalnodes). `tmp/20261214-191306-237734_test` passed these, all six native checkpoint references and the existing3x128all-six case. Peak qualification-process RSS2,785,888KiB (about2.66GiB); elapsed14.88s. Fresh operations reassessed the affected bounded-CPU criterion as9/10. Its other scores were not rerated. No target score was set and no scores were averaged.
+
+Corrected managed-runner test passed at `tmp/20261214-190803-973628_test`: two real all-six calls on one SDK operation, then observed retirement and scratch release. The prior harness used0755private directories; the SDK required0700, and that local fixture was fixed without changing SDK production code. Operator2checks passed through the shared lane at `tmp/20261214-190847-387636_test`. Ordinary configuration rendering passed at `tmp/20261214-190851-197111_inspection`; this is rendering, not successful provisioned startup admission.
+
+Current distinct checks: provider10, scientific unit26, operator2, native CPU qualification1, managed CPU qualification1 (40total). The native references are generated independently from the captured pinned upstream source; no hand-maintained numeric fixture inventory or new scientific fork is introduced. SDK generic infrastructure remains with its release qualification owner. Failed run records remain preserved alongside repairs and successful follow-ups.
+
+CPU implementation/qualification is complete for the recorded scope. Whole-P0 acceptance remains open: actual Hub Job publication/provisioned deployment and native CUDA BF16 qualification have not occurred. The localhost provider credential and API CA are absent. Their normal provisioning belongs to `/home/ra/repos/nmr-api-v1`: the dev-local managed-provider catalog, `dev-local/provider-credential-files/create-if-absent`, and `dev-local/providers/apply-catalog-enables-and-disables`; use the maintained public/provider client for live Job acceptance. Do not add local credential issuance, signer, proxy/outbox or repair tools. The ordinary deployment callbacks are implemented and rendered; no shared service has been started or modified by this integration.
