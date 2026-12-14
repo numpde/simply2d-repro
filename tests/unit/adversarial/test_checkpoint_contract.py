@@ -1,4 +1,4 @@
-"""Checkpoint admission must protect the exact decoder input and partial state."""
+"""Checkpoint admission protects the exact decoder input and partial state."""
 
 from hashlib import sha256
 from pathlib import Path
@@ -13,87 +13,117 @@ from scientific_cases import work_limits
 
 
 class CheckpointBoundaryTests(TestCase):
-    def predictor(self, *, directory: str, digest: str) -> prediction.Predictor:
+    """Use tiny real checkpoints to challenge the binding's file and resource ownership."""
+
+    def new_predictor(self, *, checkpoint_directory: str, checkpoint_sha256: str) -> prediction.Predictor:
+        """Select one carbon file without requiring a published model download."""
+
         return prediction.Predictor(
             models=[
                 {
-                    'nucleus': "13C",
-                    'route': "carbon",
-                    'member': "models/carbon.pt",
-                    'sha256': digest,
-                    'precision': "fp32",
+                    "nucleus": "13C",
+                    "route": "carbon",
+                    "member": "models/carbon.pt",
+                    "sha256": checkpoint_sha256,
+                    "precision": "fp32",
                 }
             ],
-            directory=directory,
+            directory=checkpoint_directory,
             device="cpu",
             limits=work_limits(),
         )
 
-    def checkpoint(self, path: Path) -> str:
-        dims = {'hid': 4, 'heads': 1, 'depth': 0, 'pred_hid': 4}
-        model = prediction.GraphGPS(**dims)
+    def save_checkpoint(self, checkpoint_path: Path) -> str:
+        """Write a decodable native model and return its exact serialized digest."""
+        model_dimensions = {"hid": 4, "heads": 1, "depth": 0, "pred_hid": 4}
+        native_model = prediction.GraphGPS(**model_dimensions)
 
-        torch.save({'dims': dims, 'model': model.state_dict(), 'y_mean': 2.0, 'y_std': 3.0}, path)
+        torch.save(
+            {"dims": model_dimensions, "model": native_model.state_dict(), "y_mean": 2.0, "y_std": 3.0},
+            checkpoint_path,
+        )
 
-        return sha256(path.read_bytes()).hexdigest()
+        return sha256(checkpoint_path.read_bytes()).hexdigest()
 
     def test_digest_mismatch_refuses_before_native_checkpoint_decoding(self) -> None:
-        with TemporaryDirectory() as directory:
-            path = Path(directory) / "carbon.pt"
+        """Unverified bytes must never reach the native decoder."""
 
-            path.write_bytes(b"changed checkpoint")
-            predictor = self.predictor(directory=directory, digest=sha256(b"selected checkpoint").hexdigest())
+        with TemporaryDirectory() as checkpoint_directory:
+            checkpoint_path = Path(checkpoint_directory) / "carbon.pt"
 
-            self.addCleanup(predictor.close)
+            checkpoint_path.write_bytes(b"changed checkpoint")
 
-            with patch.object(prediction.torch, "load") as decode:
+            carbon_predictor = self.new_predictor(
+                checkpoint_directory=checkpoint_directory,
+                checkpoint_sha256=sha256(b"selected checkpoint").hexdigest(),
+            )
+
+            self.addCleanup(carbon_predictor.close)
+
+            with patch.object(prediction.torch, "load") as checkpoint_decoder:
                 with self.assertRaises(ValueError):
-                    predictor.load()
+                    carbon_predictor.load()
 
-                decode.assert_not_called()
+                checkpoint_decoder.assert_not_called()
 
     def test_path_replacement_does_not_swap_the_verified_decoder_input(self) -> None:
-        with TemporaryDirectory() as directory:
-            path = Path(directory) / "carbon.pt"
-            digest = self.checkpoint(path)
-            predictor = self.predictor(directory=directory, digest=digest)
+        """Replacing the pathname cannot replace the handle already admitted for decoding."""
 
-            self.addCleanup(predictor.close)
-            native_load = torch.load
-            observed = []
+        with TemporaryDirectory() as checkpoint_directory:
+            checkpoint_path = Path(checkpoint_directory) / "carbon.pt"
+            checkpoint_sha256 = self.save_checkpoint(checkpoint_path)
 
-            def replace_path(source: BinaryIO, **options: object) -> dict:
-                replacement = path.with_suffix(".replacement")
+            carbon_predictor = self.new_predictor(
+                checkpoint_directory=checkpoint_directory,
+                checkpoint_sha256=checkpoint_sha256,
+            )
 
-                replacement.write_bytes(b"unverified replacement")
-                replacement.replace(path)
-                observed.append(source)
+            self.addCleanup(carbon_predictor.close)
+            native_torch_load = torch.load
+            decoded_source_handles: list[BinaryIO] = []
 
-                return native_load(source, **options)
+            def replace_checkpoint_path(verified_source: BinaryIO, **load_options: object) -> dict:
+                """Swap directory entries after verification, then decode the admitted handle."""
+                replacement_path = checkpoint_path.with_suffix(".replacement")
 
-            with patch.object(prediction.torch, "load", side_effect=replace_path):
-                predictor.load()
+                replacement_path.write_bytes(b"unverified replacement")
+                replacement_path.replace(checkpoint_path)
+                decoded_source_handles.append(verified_source)
 
-            self.assertEqual(1, len(observed))
-            self.assertEqual(predictor.identities[0].sha256, digest)
-            self.assertEqual(2.0, predictor.loaded["13C"]["checkpoint"]["y_mean"])
-            self.assertEqual(b"unverified replacement", path.read_bytes())
+                return native_torch_load(verified_source, **load_options)
+
+            with patch.object(prediction.torch, "load", side_effect=replace_checkpoint_path):
+                carbon_predictor.load()
+
+            self.assertEqual(1, len(decoded_source_handles))
+            self.assertEqual(checkpoint_sha256, carbon_predictor.identities[0].sha256)
+            self.assertEqual(2.0, carbon_predictor.loaded["13C"]["checkpoint"]["y_mean"])
+            self.assertEqual(b"unverified replacement", checkpoint_path.read_bytes())
+            self.assertTrue(decoded_source_handles[0].closed)
 
     def test_partial_initialization_remains_available_to_its_cleanup_owner(self) -> None:
-        with TemporaryDirectory() as directory:
-            path = Path(directory) / "carbon.pt"
-            digest = self.checkpoint(path)
-            predictor = self.predictor(directory=directory, digest=digest)
+        """Failed device transfer leaves partial allocations reachable until close."""
 
-            self.addCleanup(predictor.close)
-            failure = RuntimeError("device transfer failed")
+        with TemporaryDirectory() as checkpoint_directory:
+            checkpoint_path = Path(checkpoint_directory) / "carbon.pt"
+            checkpoint_sha256 = self.save_checkpoint(checkpoint_path)
 
-            with patch.object(prediction.GraphGPS, "to", side_effect=failure):
-                with self.assertRaises(RuntimeError) as caught:
-                    predictor.load()
+            carbon_predictor = self.new_predictor(
+                checkpoint_directory=checkpoint_directory,
+                checkpoint_sha256=checkpoint_sha256,
+            )
 
-            self.assertIs(caught.exception, failure)
-            self.assertIn("13C", predictor.loaded)
-            predictor.close()
-            self.assertEqual({}, predictor.loaded)
-            self.assertEqual([], predictor.identities)
+            self.addCleanup(carbon_predictor.close)
+            device_transfer_error = RuntimeError("device transfer failed")
+
+            with (
+                patch.object(prediction.GraphGPS, "to", side_effect=device_transfer_error),
+                self.assertRaises(RuntimeError) as initialization_error,
+            ):
+                carbon_predictor.load()
+
+            self.assertIs(device_transfer_error, initialization_error.exception)
+            self.assertIn("13C", carbon_predictor.loaded)
+            carbon_predictor.close()
+            self.assertEqual({}, carbon_predictor.loaded)
+            self.assertEqual([], carbon_predictor.identities)

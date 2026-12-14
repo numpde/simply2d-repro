@@ -1,4 +1,4 @@
-"""Awkward source graphs and admission failures must preserve their actual scope."""
+"""Awkward source graphs and admission failures preserve their actual scope."""
 
 from unittest.mock import patch
 
@@ -9,33 +9,57 @@ from wire import PredictionEntry, PredictionRequest
 
 
 class PreparationBoundaryTests(PreparationCase):
-    def test_removed_explicit_hydrogen_keeps_its_source_parent_relationship(self) -> None:
-        graph = self.graph("[H:80][O:6][CH3:7]")
-        by_source = {atom.source_atom_index: atom for atom in graph.result.atoms}
+    """Challenge atom correspondence and admission without replacing preparation."""
 
-        self.assertEqual({1, 2}, set(by_source))
-        self.assertEqual(6, by_source[1].source_atom_map)
-        self.assertEqual([0], by_source[1].source_hydrogen_indices)
-        self.assertEqual([], by_source[2].source_hydrogen_indices)
-        self.assertEqual([1, 3], graph.hydrogen_counts)
+    def test_removed_explicit_hydrogen_keeps_its_source_parent_relationship(self) -> None:
+        """Removed source H indices remain attached to the surviving oxygen parent."""
+        prepared_graph = self.prepare_graph("[H:80][O:6][CH3:7]")
+
+        source_atom_references = {
+            atom_reference.source_atom_index: atom_reference
+            for atom_reference in prepared_graph.result.atoms
+        }
+
+        self.assertEqual({1, 2}, set(source_atom_references))
+        self.assertEqual(6, source_atom_references[1].source_atom_map)
+        self.assertEqual([0], source_atom_references[1].source_hydrogen_indices)
+        self.assertEqual([], source_atom_references[2].source_hydrogen_indices)
+        self.assertEqual([1, 3], prepared_graph.hydrogen_counts)
 
     def test_retained_isotopic_hydrogen_never_shifts_source_indices(self) -> None:
-        graph = self.graph("[2H:88][C:4]([H:9])([H:10])[O:12][H:11]")
-        by_source = {atom.source_atom_index: atom for atom in graph.result.atoms}
+        """Retained deuterium and removed ordinary hydrogens keep distinct references."""
+        prepared_graph = self.prepare_graph("[2H:88][C:4]([H:9])([H:10])[O:12][H:11]")
 
-        self.assertEqual({0, 1, 4}, set(by_source))
-        self.assertEqual((by_source[0].element, by_source[0].isotope, by_source[0].source_atom_map), ("H", 2, 88))
-        self.assertEqual([2, 3], by_source[1].source_hydrogen_indices)
-        self.assertEqual([5], by_source[4].source_hydrogen_indices)
+        source_atom_references = {
+            atom_reference.source_atom_index: atom_reference
+            for atom_reference in prepared_graph.result.atoms
+        }
+
+        self.assertEqual({0, 1, 4}, set(source_atom_references))
+
+        self.assertEqual(
+            ("H", 2, 88),
+            (
+                source_atom_references[0].element,
+                source_atom_references[0].isotope,
+                source_atom_references[0].source_atom_map,
+            ),
+        )
+
+        self.assertEqual([2, 3], source_atom_references[1].source_hydrogen_indices)
+        self.assertEqual([5], source_atom_references[4].source_hydrogen_indices)
 
     def test_duplicate_caller_atom_maps_are_not_used_as_unique_output_references(self) -> None:
-        graph = self.graph("[CH3:7][CH2:7][OH:7]")
+        """Repeated caller labels cannot alias otherwise distinct reported atoms."""
+        prepared_graph = self.prepare_graph("[CH3:7][CH2:7][OH:7]")
 
-        self.assertEqual([atom.source_atom_map for atom in graph.result.atoms], [7, 7, 7])
-        self.assertEqual(3, len({atom.atom_ref for atom in graph.result.atoms}))
+        self.assertEqual([7, 7, 7], [atom_reference.source_atom_map for atom_reference in prepared_graph.result.atoms])
+        self.assertEqual(3, len({atom_reference.atom_ref for atom_reference in prepared_graph.result.atoms}))
 
     def test_no_bond_graph_has_an_explicit_rejection_between_valid_neighbors(self) -> None:
-        (entries, graphs, _) = preparation.prepare_request(
+        """The no-bond occurrence is rejected without dropping its valid neighbors."""
+
+        (prepared_entries, prepared_graphs, _) = preparation.prepare_request(
             PredictionRequest(
                 [
                     PredictionEntry("CC", ["13C"]),
@@ -46,45 +70,54 @@ class PreparationBoundaryTests(PreparationCase):
             self.limits,
         )
 
-        self.assertEqual("rejected", entries[1].status)
-        self.assertEqual("no_bonds", entries[1].rejection_code)
-        self.assertEqual([graph.result.occurrence for graph in graphs], [0, 2])
+        self.assertEqual("rejected", prepared_entries[1].status)
+        self.assertEqual("no_bonds", prepared_entries[1].rejection_code)
+        self.assertEqual([0, 2], [prepared_graph.result.occurrence for prepared_graph in prepared_graphs])
 
     def test_native_cip_failure_is_a_limitation_not_a_lost_entry(self) -> None:
-        original = preparation.rdkit_cip_dump.featurize
+        """Incomplete stereo labeling retains an otherwise usable graph with a warning."""
+        native_featurizer = preparation.rdkit_cip_dump.featurize
 
-        def incomplete(smiles: str) -> tuple:
-            return (*original(smiles)[:-1], 1)
+        def incomplete_stereo_features(source_smiles: str) -> tuple:
+            """Preserve native arrays while reporting its incomplete-CIP status."""
 
-        with patch.object(preparation.rdkit_cip_dump, "featurize", side_effect=incomplete):
-            graph = self.graph("CCO")
+            return (*native_featurizer(source_smiles)[:-1], 1)
 
-        self.assertEqual("predicted", graph.result.status)
-        self.assertTrue(any(("CIP" in warning) for warning in graph.result.limitations))
+        with patch.object(preparation.rdkit_cip_dump, "featurize", side_effect=incomplete_stereo_features):
+            prepared_graph = self.prepare_graph("CCO")
+
+        self.assertEqual("predicted", prepared_graph.result.status)
+        self.assertTrue(any(("CIP" in limitation) for limitation in prepared_graph.result.limitations))
 
     def test_unexpected_feature_failure_is_not_relabelled_as_invalid_molecule(self) -> None:
-        failure = RuntimeError("native allocation failed")
+        """A native allocation error keeps its original operational exception."""
+        allocation_error = RuntimeError("native allocation failed")
 
-        with patch.object(preparation.rdkit_cip_dump, "featurize", side_effect=failure):
-            with self.assertRaises(RuntimeError) as caught:
-                self.graph("CCO")
+        with (
+            patch.object(preparation.rdkit_cip_dump, "featurize", side_effect=allocation_error),
+            self.assertRaises(RuntimeError) as preparation_error,
+        ):
+            self.prepare_graph("CCO")
 
-        self.assertIs(caught.exception, failure)
+        self.assertIs(allocation_error, preparation_error.exception)
 
     def test_aggregate_work_refusals_precede_dense_positional_encoding(self) -> None:
-        request = PredictionRequest([PredictionEntry("CCCC", ["13C", "1H"])])
+        """Each exceeded allowance must refuse before allocating dense encodings."""
+        prediction_request = PredictionRequest([PredictionEntry("CCCC", ["13C", "1H"])])
 
-        cases = [
-            {'max_total_nodes': 3},
-            {'max_preparation_work': 63},
-            {'max_attention_pairs': 31},
-            {'max_result_bytes': 100},
+        exceeded_allowances = [
+            {"max_total_nodes": 3},
+            {"max_preparation_work": 63},
+            {"max_attention_pairs": 31},
+            {"max_result_bytes": 100},
         ]
 
-        for changes in cases:
-            with self.subTest(limits=changes):
-                with patch.object(preparation, "_rwse_and_spd") as encode:
-                    with self.assertRaises(ScientificRejection):
-                        preparation.prepare_request(request, work_limits(**changes))
+        for limit_overrides in exceeded_allowances:
+            with (
+                self.subTest(limit_overrides=limit_overrides),
+                patch.object(preparation, "_rwse_and_spd") as positional_encoder,
+            ):
+                with self.assertRaises(ScientificRejection):
+                    preparation.prepare_request(prediction_request, work_limits(**limit_overrides))
 
-                    encode.assert_not_called()
+                positional_encoder.assert_not_called()

@@ -1,4 +1,4 @@
-"""Real Session and SDK codecs; replace only the scientific-call boundary."""
+"""Real Session and SDK codecs with a controlled scientific-call boundary."""
 
 import json
 from hashlib import sha256
@@ -7,18 +7,30 @@ from unittest import IsolatedAsyncioTestCase
 from unittest.mock import AsyncMock, Mock
 
 from application import Session
+from provider import Provider
 from provider_core.analysis import AnalysisFailure, PreparedAnalysis
 from provider_core.diagnostic_reporting import ReportingSettings
+from provider_core.process_call import ProcessCall
 from provider_core.validation.upstream.nmr.v1.job_input import INPUT_SCHEMA, FeedInputFacts, VerifiedJobInput
 from wire import AtomReference, EntryResult, ModelIdentity, NucleusResult, PredictionResult, SitePrediction
 
 
 class SessionCase(IsolatedAsyncioTestCase):
+    """Supply a complete reference report and an independently owned Attempt."""
+
     def setUp(self) -> None:
-        self.result = PredictionResult(
+        """Capture reporting and register retirement for every fixture session."""
+
+        self.reference_report = PredictionResult(
             "simply2d.prediction.v1",
             [
-                ModelIdentity("13C", "models/simply2d_13c_round2.pt", "a" * 64, False, "fp32"),
+                ModelIdentity(
+                    nucleus="13C",
+                    member="models/simply2d_13c_round2.pt",
+                    sha256="a" * 64,
+                    solvent_conditioned=False,
+                    precision="fp32",
+                )
             ],
             {"device": "cpu"},
             [
@@ -45,45 +57,55 @@ class SessionCase(IsolatedAsyncioTestCase):
             ],
         )
 
-        self.provider = SimpleNamespace(inference=AsyncMock(return_value=self.result))
-        self.reporting = ReportingSettings.load()
-        self.session = Session(self.provider, load_reporting=lambda: self.reporting)
-        self.condition = SimpleNamespace(require_execution=Mock())
+        self.scientific_provider = Provider(inference=AsyncMock(spec=ProcessCall, return_value=self.reference_report))
+        self.reporting_settings = ReportingSettings.load()
+        self.analysis_session = Session(self.scientific_provider, load_reporting=lambda: self.reporting_settings)
+        self.execution_condition = SimpleNamespace(require_execution=Mock())
 
-        self.addAsyncCleanup(self.session.retire)
+        self.addAsyncCleanup(self.analysis_session.retire)
 
-    def instructions(self, specification: dict) -> VerifiedJobInput:
-        payload = json.dumps(specification).encode()
+    def verified_instructions(self, specification_document: dict[str, object]) -> VerifiedJobInput:
+        """Bind exact JSON bytes to the SDK's admitted Job-input identity."""
+        specification_bytes = json.dumps(specification_document).encode()
 
-        identity = FeedInputFacts(
+        input_identity = FeedInputFacts(
             job_ref="job:fixture",
             input_schema_id=INPUT_SCHEMA,
-            input_fingerprint="sha256:" + sha256(payload).hexdigest(),
-            input_byte_length=len(payload),
+            input_fingerprint="sha256:" + sha256(specification_bytes).hexdigest(),
+            input_byte_length=len(specification_bytes),
         )
 
-        return VerifiedJobInput(identity=identity, specification_bytes=payload)
+        return VerifiedJobInput(identity=input_identity, specification_bytes=specification_bytes)
 
-    async def prepare(
+    async def prepare_specification(
         self,
-        specification: dict | None = None,
-        session: Session | None = None
+        specification_document: dict[str, object] | None = None,
+        analysis_session: Session | None = None,
     ) -> PreparedAnalysis | AnalysisFailure:
-        if specification is None:
-            specification = {"entries": [{"smiles": "CC", "nuclei": ["13C"]}]}
+        """Prepare supplied JSON without replacing deliberately malformed fields."""
 
-        instructions = self.instructions(specification)
+        if specification_document is None:
+            specification_document = {"entries": [{"smiles": "CC", "nuclei": ["13C"]}]}
 
-        acknowledged = SimpleNamespace(
-            start=SimpleNamespace(input=instructions.identity),
+        job_instructions = self.verified_instructions(specification_document)
+
+        acknowledged_attempt = SimpleNamespace(
+            start=SimpleNamespace(input=job_instructions.identity),
             admission=SimpleNamespace(job_ref="job:fixture", execution_attempt_ref="attempt:fixture"),
         )
 
-        return await (session or self.session).prepare(acknowledged, instructions, report_condition=self.condition)
+        selected_session = self.analysis_session if analysis_session is None else analysis_session
 
-    async def prepared(self) -> PreparedAnalysis:
-        prepared = await self.prepare()
+        return await selected_session.prepare(
+            acknowledged_attempt,
+            job_instructions,
+            report_condition=self.execution_condition,
+        )
 
-        self.assertIsInstance(prepared, PreparedAnalysis)
+    async def prepare_default_request(self) -> PreparedAnalysis:
+        """Require the reference request to produce a single-use preparation."""
+        prepared_request = await self.prepare_specification()
 
-        return prepared
+        self.assertIsInstance(prepared_request, PreparedAnalysis)
+
+        return prepared_request

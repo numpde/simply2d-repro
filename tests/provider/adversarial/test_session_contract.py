@@ -1,4 +1,4 @@
-"""Input refusal, preparation custody and report completeness at the actual adapter."""
+"""Input refusal, preparation custody and report completeness at the real adapter."""
 
 from dataclasses import replace
 
@@ -9,102 +9,125 @@ from session_cases import SessionCase
 
 
 class SessionBoundaryTests(SessionCase):
+    """Challenge scientific dispatch and publication through the Attempt owner."""
+
     async def test_malformed_structured_fields_are_rejected_before_science(self) -> None:
-        for entry in (
+        """Unknown nuclei, nontext structures and undeclared fields cannot reach science."""
+
+        for malformed_entry in (
             {"smiles": "CC", "nuclei": ["15N"]},
             {"smiles": 12, "nuclei": ["13C"]},
             {"smiles": "CC", "nuclei": ["13C"], "temperature": 298},
         ):
-            with self.subTest(entry=entry):
-                outcome = await self.prepare({"entries": [entry]})
+            with self.subTest(malformed_entry=malformed_entry):
+                preparation_outcome = await self.prepare_specification({"entries": [malformed_entry]})
 
-                self.assertIsInstance(outcome, AnalysisFailure)
-                self.provider.inference.assert_not_awaited()
+                self.assertIsInstance(preparation_outcome, AnalysisFailure)
+                self.scientific_provider.inference.assert_not_awaited()
 
     async def test_empty_collection_is_a_typed_input_refusal_before_science(self) -> None:
-        outcome = await self.prepare({"entries": []})
+        """A structurally empty request must fail without starting scientific work."""
+        preparation_outcome = await self.prepare_specification({"entries": []})
 
-        self.assertIsInstance(outcome, AnalysisFailure)
-        self.provider.inference.assert_not_awaited()
+        self.assertIsInstance(preparation_outcome, AnalysisFailure)
+        self.scientific_provider.inference.assert_not_awaited()
 
     async def test_empty_or_repeated_nucleus_selection_is_refused_before_science(self) -> None:
-        for nuclei in ([], ["13C", "13C"]):
-            with self.subTest(nuclei=nuclei):
-                outcome = await self.prepare({"entries": [{"smiles": "CC", "nuclei": nuclei}]})
+        """Invalid selections cannot masquerade as an admitted scientific collection."""
 
-                self.assertIsInstance(outcome, AnalysisFailure)
-                self.provider.inference.assert_not_awaited()
+        for requested_nuclei in ([], ["13C", "13C"]):
+            with self.subTest(requested_nuclei=requested_nuclei):
+                preparation_outcome = await self.prepare_specification(
+                    {
+                        "entries": [{"smiles": "CC", "nuclei": requested_nuclei}],
+                    }
+                )
+
+                self.assertIsInstance(preparation_outcome, AnalysisFailure)
+                self.scientific_provider.inference.assert_not_awaited()
 
     async def test_foreign_preparation_cannot_dispatch_science(self) -> None:
-        prepared = await self.prepared()
-        other = Session(self.provider, load_reporting=lambda: self.reporting)
+        """A second session cannot consume another session's preparation handle."""
+        prepared_request = await self.prepare_default_request()
+        foreign_session = Session(self.scientific_provider, load_reporting=lambda: self.reporting_settings)
 
-        self.addAsyncCleanup(other.retire)
+        self.addAsyncCleanup(foreign_session.retire)
 
         with self.assertRaises(ValueError):
-            await other.execute(prepared, report_condition=self.condition)
+            await foreign_session.execute(prepared_request, report_condition=self.execution_condition)
 
-        self.provider.inference.assert_not_awaited()
+        self.scientific_provider.inference.assert_not_awaited()
 
     async def test_preparation_is_single_use_including_after_uncertain_execution(self) -> None:
-        prepared = await self.prepared()
-        failure = RuntimeError("worker disappeared after dispatch")
-        self.provider.inference.side_effect = failure
+        """A missing worker reply cannot authorize replay with the consumed handle."""
+        prepared_request = await self.prepare_default_request()
+        missing_reply_error = RuntimeError("worker disappeared after dispatch")
+        self.scientific_provider.inference.side_effect = missing_reply_error
 
-        with self.assertRaises(AnalysisOutcomeUnresolved) as caught:
-            await self.session.execute(prepared, report_condition=self.condition)
+        with self.assertRaises(AnalysisOutcomeUnresolved) as unresolved_execution:
+            await self.analysis_session.execute(prepared_request, report_condition=self.execution_condition)
 
-        self.assertIs(caught.exception.__cause__, failure)
+        self.assertIs(missing_reply_error, unresolved_execution.exception.__cause__)
 
         with self.assertRaises(ValueError):
-            await self.session.execute(prepared, report_condition=self.condition)
+            await self.analysis_session.execute(prepared_request, report_condition=self.execution_condition)
 
-        self.provider.inference.assert_awaited_once()
+        self.scientific_provider.inference.assert_awaited_once()
 
     async def test_retired_preparation_cannot_dispatch_science(self) -> None:
-        prepared = await self.prepared()
+        """Retirement revokes any unused preparation before subsequent dispatch."""
+        prepared_request = await self.prepare_default_request()
 
-        await self.session.retire()
+        await self.analysis_session.retire()
 
         with self.assertRaises(ValueError):
-            await self.session.execute(prepared, report_condition=self.condition)
+            await self.analysis_session.execute(prepared_request, report_condition=self.execution_condition)
 
-        self.provider.inference.assert_not_awaited()
+        self.scientific_provider.inference.assert_not_awaited()
 
     async def test_known_scientific_refusal_keeps_its_settled_failure_meaning(self) -> None:
-        prepared = await self.prepared()
+        """An explicit scientific admission refusal must not become execution uncertainty."""
+        prepared_request = await self.prepare_default_request()
 
-        self.provider.inference.side_effect = ScientificRejection(
+        self.scientific_provider.inference.side_effect = ScientificRejection(
             "entry_limit",
-            "Collection exceeds the configured entry limit."
+            "Collection exceeds the configured entry limit.",
         )
 
-        outcome = await self.session.execute(prepared, report_condition=self.condition)
+        analysis_outcome = await self.analysis_session.execute(
+            prepared_request,
+            report_condition=self.execution_condition,
+        )
 
-        self.assertIsInstance(outcome, AnalysisFailure)
-        self.provider.inference.assert_awaited_once()
+        self.assertIsInstance(analysis_outcome, AnalysisFailure)
+        self.scientific_provider.inference.assert_awaited_once()
 
     async def test_incomplete_or_misindexed_worker_envelope_cannot_be_published(self) -> None:
-        entry = self.result.entries[0]
+        """Typed output still needs the exact occurrence and nucleus coverage requested."""
+        reference_entry = self.reference_report.entries[0]
 
-        malformed = [
+        malformed_envelopes = [
             ("missing entry", []),
-            ("wrong occurrence", [replace(entry, occurrence=1)]),
-            ("duplicate occurrence", [entry, entry]),
-            ("missing nucleus", [replace(entry, nuclei=[])]),
-            ("changed selection", [replace(entry, requested_nuclei=["1H"])]),
+            ("wrong occurrence", [replace(reference_entry, occurrence=1)]),
+            ("duplicate occurrence", [reference_entry, reference_entry]),
+            ("missing nucleus", [replace(reference_entry, nuclei=[])]),
+            ("changed selection", [replace(reference_entry, requested_nuclei=["1H"])]),
         ]
 
-        for (fault, entries) in malformed:
-            with self.subTest(fault=fault):
-                session = Session(self.provider, load_reporting=lambda: self.reporting)
+        for (envelope_fault, returned_entries) in malformed_envelopes:
+            with self.subTest(envelope_fault=envelope_fault):
+                analysis_session = Session(self.scientific_provider, load_reporting=lambda: self.reporting_settings)
 
-                self.addAsyncCleanup(session.retire)
-                prepared = await self.prepare(session=session)
-                self.provider.inference.return_value = replace(self.result, entries=entries)
+                self.addAsyncCleanup(analysis_session.retire)
+                prepared_request = await self.prepare_specification(analysis_session=analysis_session)
+
+                self.scientific_provider.inference.return_value = replace(
+                    self.reference_report,
+                    entries=returned_entries
+                )
 
                 with self.assertRaises(
                     AnalysisOutcomeUnresolved,
-                    msg="Typed but incomplete worker results cannot establish the requested collection",
+                    msg=f"Cannot publish {envelope_fault=}: returned occurrences and nuclei must match the prepared input.",
                 ):
-                    await session.execute(prepared, report_condition=self.condition)
+                    await analysis_session.execute(prepared_request, report_condition=self.execution_condition)

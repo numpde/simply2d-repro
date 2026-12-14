@@ -1,4 +1,4 @@
-"""Small CPU cases; real preparation/packing, controlled numerical model ports."""
+"""Real graph preparation and packing with controlled numerical model outputs."""
 
 from pathlib import Path
 from unittest import TestCase
@@ -8,68 +8,124 @@ import torch
 from prediction import Predictor
 from wire import Nucleus, PredictionEntry, WorkLimits
 
+type NativeGraphInputs = tuple[
+    torch.Tensor,
+    torch.Tensor,
+    torch.Tensor,
+    torch.Tensor,
+    torch.Tensor,
+    torch.Tensor,
+    torch.Tensor,
+    torch.Tensor,
+    torch.Tensor,
+    int,
+    int,
+]
 
-def work_limits(**changes: int) -> WorkLimits:
-    values = {
-        'max_entries': 32,
-        'max_smiles_bytes': 4096,
-        'max_source_atoms': 128,
-        'max_graph_nodes': 128,
-        'max_total_nodes': 1024,
-        'max_preparation_work': 1000000,
-        'max_attention_pairs': 1000000,
-        'max_result_bytes': 786432,
-        'batch_size': 2,
+
+def work_limits(**limit_overrides: int) -> WorkLimits:
+    """Set generous CPU allowances, overriding only the boundary under test."""
+
+    configured_limits = {
+        "max_entries": 32,
+        "max_smiles_bytes": 4096,
+        "max_source_atoms": 128,
+        "max_graph_nodes": 128,
+        "max_total_nodes": 1024,
+        "max_preparation_work": 1000000,
+        "max_attention_pairs": 1000000,
+        "max_result_bytes": 786432,
+        "batch_size": 2,
     }
 
-    return WorkLimits(**(values | changes))
+    return WorkLimits(**(configured_limits | limit_overrides))
 
 
 class PreparationCase(TestCase):
+    """Prepare real native graphs without checkpoints or a running provider."""
+
     def setUp(self) -> None:
+        """Give each case independent work allowances."""
         self.limits = work_limits()
 
-    def graph(self, smiles: str, nuclei: list[Nucleus] | None = None, **conditions: str | None) -> preparation.Graph:
-        entry = PredictionEntry(smiles, nuclei or ["13C", "1H"], **conditions)
-        graph = preparation.prepare_entry(entry, 0, self.limits)
+    def prepare_graph(
+        self,
+        smiles: str,
+        requested_nuclei: list[Nucleus] | None = None,
+        *,
+        solvent: str | None = None,
+        entry_id: str | None = None,
+    ) -> preparation.Graph:
+        """Require admission while preserving explicitly supplied selections."""
 
-        self.assertIsInstance(graph, preparation.Graph, graph)
+        prediction_entry = PredictionEntry(
+            smiles,
+            ["13C", "1H"] if requested_nuclei is None else requested_nuclei,
+            solvent=solvent,
+            entry_id=entry_id,
+        )
 
-        return graph
+        prepared_graph = preparation.prepare_entry(prediction_entry, 0, self.limits)
+
+        self.assertIsInstance(
+            prepared_graph,
+            preparation.Graph,
+            f"Cannot prepare {smiles=}: {prepared_graph=} is a rejected entry.",
+        )
+
+        return prepared_graph
 
 
 class NumericalPort:
-    """Different forward/encoder values expose routing and normalization swaps."""
+    """Produce distinct forward and encoder sentinels for routing assertions."""
 
-    def __init__(self, value: float) -> None:
-        self.value = value
-        self.calls = []
+    def __init__(self, route_sentinel: float) -> None:
+        """Retain route evidence without holding native batch tensors."""
+        self.route_sentinel = route_sentinel
+        self.executed_routes: list[str] = []
         self.condition_on_solvent = False
 
-    def __call__(self, *graph_inputs: torch.Tensor | int, solvent: torch.Tensor | None = None) -> torch.Tensor:
-        self.calls.append(("forward", graph_inputs, solvent))
-        values = torch.full((len(graph_inputs[0]),), self.value)
+    def __call__(
+        self,
+        *graph_inputs: *NativeGraphInputs,
+        solvent: torch.Tensor | None = None,
+    ) -> torch.Tensor:
+        """Return one forward sentinel per node, optionally conditioned by graph."""
+        self.executed_routes.append("forward")
+        node_features = graph_inputs[0]
+        node_shifts = torch.full((len(node_features),), self.route_sentinel)
 
         if self.condition_on_solvent and (solvent is not None):
-            values = values + solvent[graph_inputs[6]] / 10
+            graph_membership = graph_inputs[6]
+            node_shifts = node_shifts + solvent[graph_membership] / 10
 
-        return values
+        return node_shifts
 
-    def encode(self, *graph_inputs: torch.Tensor | int, solvent: torch.Tensor | None = None) -> torch.Tensor:
-        self.calls.append(("encode", graph_inputs, solvent))
-        values = torch.full((len(graph_inputs[0]),), self.value + 100)
+    def encode(
+        self,
+        *graph_inputs: *NativeGraphInputs,
+        solvent: torch.Tensor | None = None,
+    ) -> torch.Tensor:
+        """Make encoder output distinguishable from the carbon forward route."""
+        self.executed_routes.append("encode")
+        node_features = graph_inputs[0]
+        node_embeddings = torch.full((len(node_features),), self.route_sentinel + 100)
 
         if self.condition_on_solvent and (solvent is not None):
-            values = values + solvent[graph_inputs[6]] / 10
+            graph_membership = graph_inputs[6]
+            node_embeddings = node_embeddings + solvent[graph_membership] / 10
 
-        return values[:, None]
+        return node_embeddings[:, None]
 
 
 class PredictionCase(PreparationCase):
+    """Exercise real collection assembly with a distinct model for each nucleus."""
+
     def setUp(self) -> None:
+        """Choose sentinel and normalization pairs that expose route swaps."""
         super().setUp()
 
-        routes = [
+        nucleus_routes = [
             ("13C", "carbon"),
             ("1H", "hydrogen"),
             ("19F", "symmetry_group"),
@@ -80,27 +136,30 @@ class PredictionCase(PreparationCase):
 
         self.predictor = Predictor(
             models=[
-                {'nucleus': n, 'route': r}
-                for (n, r) in routes
+                {"nucleus": nucleus, "route": prediction_route}
+                for (nucleus, prediction_route) in nucleus_routes
             ],
             directory=Path("unused-checkpoints"),
             device="cpu",
             limits=self.limits,
         )
 
-        self.ports = {}
-        self.expected = {}
+        self.models_by_nucleus: dict[str, NumericalPort] = {}
+        self.expected_shifts_ppm: dict[str, float] = {}
 
-        for (index, (nucleus, route)) in enumerate(routes):
-            port = NumericalPort(float(index + 1))
-            self.ports[nucleus] = port
+        for (nucleus_position, (nucleus, prediction_route)) in enumerate(nucleus_routes):
+            numerical_model = NumericalPort(float(nucleus_position + 1))
+            self.models_by_nucleus[nucleus] = numerical_model
 
-            # Head is an external numerical port; graph packing and reporting stay real.
             self.predictor.loaded[nucleus] = {
-                "model": port,
-                "head": lambda encoded: encoded + 10,
+                "model": numerical_model,
+                "head": lambda node_embeddings: node_embeddings + 10,
                 "checkpoint": {"y_mean": 3.25, "y_std": 2.0, "head_y_mean": -5.5, "head_y_std": 3.0},
                 "solvent": True,
             }
 
-            self.expected[nucleus] = (index + 1) * 2 + 3.25 if route == "carbon" else (index + 111) * 3 - 5.5
+            self.expected_shifts_ppm[nucleus] = (
+                (nucleus_position + 1) * 2 + 3.25
+                if prediction_route == "carbon"
+                else (nucleus_position + 111) * 3 - 5.5
+            )
