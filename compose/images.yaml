@@ -26,12 +26,11 @@ x-build-targets: &targets
     image: simply2d/worker-cuda:local
     build:
       <<: *build
-      context: model
-      dockerfile: ${HUB_RELEASE_ROOT:?Run through make}/images/python.Dockerfile
+      context: containers/worker
+      dockerfile: Dockerfile
       target: runner
       args:
         <<: *python
-        UPSTREAM_PACKAGE: simply2d
       additional_contexts:
         model: ./model
         upstream: ./model/upstream
