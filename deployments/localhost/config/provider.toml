@@ -13,7 +13,7 @@ provider_core = "INFO"
 [diagnostics]
 
 [offering]
-analysis_kind = "nmr_from_smiles"
+analysis_kind = "peaks_from_mol"
 
 [runner]
 role = "simply2d"
