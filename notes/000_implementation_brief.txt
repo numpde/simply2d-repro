@@ -62,10 +62,10 @@ Reuse the upstream graph and positional-encoding functions. Adapt the interfaces
 | `rdkit_cip_dump` | Initialize explicitly in `canonical` mode and call its featurizer. Preserve returned status information. |
 | `build_pe_sidecar._rwse_and_spd` | Reuse the native graph encodings, settings and dtype conversions. |
 | Checkpoint construction | Reuse the native model/head construction logic with verified checkpoint bytes. |
-| `graphgps_het.collate` | Preserve graph packing; make its training-only `y` and `mask` outputs optional through a small recorded patch. |
+| `graphgps_het.collate` | Call unchanged native graph packing with its established zero-valued targets and all-false mask for unlabeled inputs; inference consumes only graph fields. |
 | Prediction | Call the selected carbon forward route or the selected encoder followed by its external nucleus head. |
 
-The existing CLI constructs dummy labels, creates a training-style store and uses SMILES as a record key. The provider should use a small prediction-specific carrier containing the required graph arrays, per-entry solvent and request correspondence. Native collation accesses the training labels only in its returned dictionary, which makes this a narrow adaptation. [Prediction implementation](https://github.com/KratenaLab/simply2d/blob/f9f4a6042d333ae41dbfbc167164d0c98185003f/simply2d/predict.py) · [Graph packing](https://github.com/KratenaLab/simply2d/blob/f9f4a6042d333ae41dbfbc167164d0c98185003f/simply2d/graphgps_het.py)
+The existing CLI constructs dummy labels, creates a training-style store and uses SMILES as a record key. The provider should use a small prediction-specific carrier containing the required graph arrays, per-entry solvent and request correspondence. Native collation accesses target values only in its returned dictionary. The prediction carrier uses the native unlabeled representation (zero targets, all-false mask); no training labels are fabricated and no source patch is needed. [Prediction implementation](https://github.com/KratenaLab/simply2d/blob/f9f4a6042d333ae41dbfbc167164d0c98185003f/simply2d/predict.py) · [Graph packing](https://github.com/KratenaLab/simply2d/blob/f9f4a6042d333ae41dbfbc167164d0c98185003f/simply2d/graphgps_het.py)
 
 Keep that carrier local to the adapter. A reusable graph-store framework would add work without serving P0.
 
@@ -301,7 +301,7 @@ The SDK’s native installation profile reduces dependencies; it does not create
 
 Use one complete resolved lock per role. Keep the host-tool release and runtime SDK selection distinct. Acquire exact dependencies and build offline through the existing sequence:
 
-`packages/intent → packages/stage → packages/apply → packages/acquire → build`
+`packages/stage → packages/apply → packages/acquire → build`
 
 [Shared build workflow](https://github.com/numpde/nmr-provider-tools/blob/5cdb7000fa4054031d751633bb9747b8fd6cfff6/README.md)
 

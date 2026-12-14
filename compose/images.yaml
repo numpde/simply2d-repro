@@ -1,0 +1,43 @@
+# The shared owner resolves and installs one complete environment per runtime role.
+x-python: &python
+  PYTHON_BASE: &base docker.io/library/python:3.14.10-slim-bookworm@sha256:59f6892d5620527923071f2ae8c374f90a9208728b70ff6e72e80d75ae2dc8ff
+x-build: &build
+  platforms: [linux/amd64]
+  network: none
+x-build-targets: &targets
+  python314:
+    image: *base
+  provider:
+    image: simply2d/provider:local
+    build:
+      <<: *build
+      context: containers/provider
+      dockerfile: ${HUB_RELEASE_ROOT:?Run through make}/images/python.Dockerfile
+      target: provider
+      args: *python
+      additional_contexts:
+        model: ./model
+    x-package:
+      project: ../builds/provider/pyproject.toml
+      lock: ../builds/provider/wheelhouse.lock
+      base: *base
+      resolver: ghcr.io/astral-sh/uv@sha256:af22a52f5eafef3d78e551599d405c02df61919d18028f0cea8eda93bc9986d0
+  worker-cuda:
+    image: simply2d/worker-cuda:local
+    build:
+      <<: *build
+      context: model
+      dockerfile: ${HUB_RELEASE_ROOT:?Run through make}/images/python.Dockerfile
+      target: runner
+      args:
+        <<: *python
+        UPSTREAM_PACKAGE: simply2d
+      additional_contexts:
+        model: ./model
+        upstream: ./model/upstream
+    x-package:
+      project: ../builds/worker-cuda/pyproject.toml
+      lock: ../builds/worker-cuda/wheelhouse.lock
+      base: *base
+      resolver: ghcr.io/astral-sh/uv@sha256:af22a52f5eafef3d78e551599d405c02df61919d18028f0cea8eda93bc9986d0
+services: *targets

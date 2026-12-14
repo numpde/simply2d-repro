@@ -278,3 +278,13 @@ Reviewed artifacts: the implementation brief and layout before implementation, 2
 | panel_maintenance | Maintenance 7; shared integration 8; private evidence 8 | Accepted for investigation: the proposed upstream collation patch has no maintained source owner. Compare an unchanged-native prediction carrier with a single explicitly owned patch route before selecting one. The supported scientific/runtime dependency intersection is still unproved. |
 
 The fixed criteria are the nine user-agreed criteria, with each reviewer primary for its three assignments. Later implementation assessments must identify the actual reviewed revision and execution evidence. No plan score grants implementation credit.
+
+### Resolved source and asset choices
+
+The publisher's container listing supplies direct URLs, sizes and SHA-256 values for the six selected members. `model/release.toml` now captures those identities. Ordinary acquisition downloads only those verified members; no custom archive reader or multi-gigabyte archive download is needed.
+
+The pinned native store already represents unlabeled nodes with zero target values and an all-false mask. Native collation can therefore run unchanged; the adapter must prove that target fields never enter model arguments. This resolves the maintenance panel's patch-ownership concern without introducing a fork, monkeypatch or copied collator.
+
+### Foundation audit, revision 43f672e plus role declarations
+
+Read-only reviewer panel_maintenance assessed shared-integration/maintenance/privacy evidence for the named foundation files, excluding earlier panel scores. Findings: keep the Gitlink as the sole imported-source revision owner; the redundant release.toml source_revision field was removed. The shared interface/dependency declarations are well placed, but scientific/test entrypoints are still incomplete in this slice. Ratings limited to this foundation: maintenance 8, shared integration 9, private evidence 4. The low evidence rating reflects absent implementation/diagnostic/live proof; it is not a whole-provider acceptance. Hub verification and ordinary upstream initialization passed. The copied maintainer-only packages/intent instruction failed and was removed from the consumer sequence; consumers use stage/apply/acquire/build.

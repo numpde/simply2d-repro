@@ -1,0 +1,8 @@
+**
+!.dockerignore
+!main.py
+!provider.py
+!application.py
+!about/
+!about/provider.md
+!about/hello.md

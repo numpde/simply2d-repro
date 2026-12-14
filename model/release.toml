@@ -1,0 +1,57 @@
+# Publisher-provided direct members; one scientific selection for transfer, startup and reporting.
+record = "https://researchdata.tuwien.ac.at/records/3grjr-bv496"
+license = "CC-BY-4.0"
+
+[[models]]
+nucleus = "13C"
+member = "models/simply2d_13c_round2.pt"
+url = "https://researchdata.tuwien.ac.at/api/records/3grjr-bv496/files/simply2d_models_13c.zip/container/models/simply2d_13c_round2.pt"
+bytes = 339967345
+sha256 = "3e09867877a53dfaa1c389c24af55280fdc41798e2d1dd9488cba4febce44b6f"
+route = "carbon"
+precision = "fp32"
+
+[[models]]
+nucleus = "1H"
+member = "models/h1_dedicated_r2.pt"
+url = "https://researchdata.tuwien.ac.at/api/records/3grjr-bv496/files/simply2d_models_1h.zip/container/models/h1_dedicated_r2.pt"
+bytes = 343120979
+sha256 = "c5e71c9b21e28cf1cf4e475ce01977491652bfd8d70881bac9bcd1d07221eb95"
+route = "hydrogen"
+precision = "fp32"
+
+[[models]]
+nucleus = "19F"
+member = "models/heteronuclei/f19_finetune.pt"
+url = "https://researchdata.tuwien.ac.at/api/records/3grjr-bv496/files/simply2d_models_heteronuclei.zip/container/models/heteronuclei/f19_finetune.pt"
+bytes = 16536891
+sha256 = "0c0bd5ac84f702305e4e50ba8872631297740d82d9a4b872fc7ba9cf0411211f"
+route = "symmetry_group"
+precision = "cuda-bf16-encoder-fp32-head"
+
+[[models]]
+nucleus = "31P"
+member = "models/heteronuclei/p31_finetune.pt"
+url = "https://researchdata.tuwien.ac.at/api/records/3grjr-bv496/files/simply2d_models_heteronuclei.zip/container/models/heteronuclei/p31_finetune.pt"
+bytes = 16536891
+sha256 = "c6bb7001f0f45fa5505546a523a52d3922b97e1ec37e9e28bcf514ba60106da0"
+route = "symmetry_group"
+precision = "cuda-bf16-encoder-fp32-head"
+
+[[models]]
+nucleus = "11B"
+member = "models/heteronuclei/b11_finetune.pt"
+url = "https://researchdata.tuwien.ac.at/api/records/3grjr-bv496/files/simply2d_models_heteronuclei.zip/container/models/heteronuclei/b11_finetune.pt"
+bytes = 16536891
+sha256 = "e284e5f86522118cfd6f871403b486a26bc2a70fc046b7671a44b66cb7914599"
+route = "symmetry_group"
+precision = "cuda-bf16-encoder-fp32-head"
+
+[[models]]
+nucleus = "29Si"
+member = "models/heteronuclei/si29_finetune.pt"
+url = "https://researchdata.tuwien.ac.at/api/records/3grjr-bv496/files/simply2d_models_heteronuclei.zip/container/models/heteronuclei/si29_finetune.pt"
+bytes = 16537015
+sha256 = "65540adb75b2c78a2e9e1023994cc8c15727104ae53fe3b5fe7ea543569f2937"
+route = "symmetry_group"
+precision = "cuda-bf16-encoder-fp32-head"
