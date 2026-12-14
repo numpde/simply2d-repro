@@ -1,0 +1,1 @@
+Simply2D predicts NMR chemical shifts from molecular SMILES and reported solvent using the released KratenaLab Simply2D models. Predictions describe molecular sites in ppm; they do not establish experimental correctness or a unique structure.
