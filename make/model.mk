@@ -1,8 +1,7 @@
-.PHONY: weights/download weights/check weights/extract test/model
-weights/download: ## Acquire declared release archives through the explicit network interface.
-weights/check: ## Verify acquired archives and selected members offline.
-weights/extract: ## Publish verified selected checkpoints into durable data/prepared.
-weights/download weights/check weights/extract:
+.PHONY: weights/download weights/check test/model
+weights/download: ## Acquire the six declared checkpoint members through the shared transfer owner.
+weights/check: ## Verify the six durable checkpoints offline.
+weights/download weights/check:
 	@$(provider_inputs); route=none; \
 	if [[ '$(@F)' == download ]]; then route=$$(choose_network_interface "$$NETWORK_INTERFACE_INPUT" "$$NETWORK_INTERFACE_INPUT_ORIGIN"); fi; \
 	exec bash "$(REPOSITORY_ROOT)/make/weights.sh" "$$NMR_SELECTED_DOCKER_ENDPOINT" '$(@F)' "$$route"
