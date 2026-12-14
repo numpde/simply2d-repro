@@ -42,8 +42,13 @@ async def serve(*, config: pathlib.Path, check_config: bool = False) -> None:
     offering_description = (about / "hello.md").read_text(encoding="utf-8").strip().format_map(deployment["offering"])
 
     generation = sha256(
-        configuration.revision_bytes + b"\0" + selection.revision_bytes + b"\0"
-        + provider_description.encode() + b"\0" + offering_description.encode()
+        configuration.revision_bytes
+        + b"\0"
+        + selection.revision_bytes
+        + b"\0"
+        + provider_description.encode()
+        + b"\0"
+        + offering_description.encode()
     ).hexdigest()
 
     clients = ProviderClients.from_config(deployment["api"], grants=SharedGrants(**deployment["shared"]))

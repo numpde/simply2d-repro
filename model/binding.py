@@ -13,8 +13,14 @@ class Simply2D(sdk.Contribution):
 
     def initialize(self, *, assets: sdk.AssetAccess) -> None:
         from predict import Predictor
-        self.predictor = Predictor(models=self.startup["models"], directory=self.startup["directory"],
-                                   device=self.startup["device"], limits=WorkLimits(**self.startup["limits"]))
+
+        self.predictor = Predictor(
+            models=self.startup["models"],
+            directory=self.startup["directory"],
+            device=self.startup["device"],
+            limits=WorkLimits(**self.startup["limits"]),
+        )
+
         self.predictor.load()
 
     def close(self) -> None:
@@ -26,6 +32,7 @@ class Simply2D(sdk.Contribution):
     def predict(self, *, request: PredictionRequest) -> PredictionResult:
         if self.predictor is None:
             raise RuntimeError("Simply2D must be initialized before prediction.")
+
         return self.predictor.predict(request)
 
 

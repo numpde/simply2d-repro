@@ -14,7 +14,7 @@ class PredictionEntry:
     entry_id: str | None = None
 
     def __post_init__(self):
-        if not self.nuclei or len(set(self.nuclei)) != len(self.nuclei):
+        if (not self.nuclei) or (len(set(self.nuclei)) != len(self.nuclei)):
             raise ValueError("Select at least one nucleus, without repeated selections.")
 
 
@@ -90,13 +90,20 @@ class PredictionResult:
 
 def require_complete_result(request: PredictionRequest, result: PredictionResult) -> None:
     """A typed report must still account for the exact collection that was issued."""
+
     if len(result.entries) != len(request.entries):
         raise ValueError("Scientific report does not account for every input occurrence.")
-    for index, (supplied, returned) in enumerate(zip(request.entries, result.entries, strict=True)):
+
+    for (index, (supplied, returned)) in enumerate(zip(request.entries, result.entries, strict=True)):
         if (returned.occurrence, returned.entry_id, returned.solvent, returned.requested_nuclei) != (
-                index, supplied.entry_id, supplied.solvent, supplied.nuclei):
+            index,
+            supplied.entry_id,
+            supplied.solvent,
+            supplied.nuclei,
+        ):
             raise ValueError("Scientific report changed an input occurrence or its conditions.")
-        if returned.status == "predicted" and [item.nucleus for item in returned.nuclei] != supplied.nuclei:
+
+        if (returned.status == "predicted") and ([item.nucleus for item in returned.nuclei] != supplied.nuclei):
             raise ValueError("Scientific report does not account for every requested nucleus.")
 
 
@@ -115,8 +122,9 @@ class WorkLimits:
     batch_size: int
 
     def __post_init__(self):
-        for name, value in vars(self).items():
-            if type(value) is not int or value <= 0:
+        for (name, value) in vars(self).items():
+            if (type(value) is not int) or (value <= 0):
                 raise ValueError(f"Cannot configure scientific work: {name} must be a positive integer.")
+
         if self.max_result_bytes > 786432:
             raise ValueError("Cannot configure scientific results: the API ceiling is 786432 bytes.")

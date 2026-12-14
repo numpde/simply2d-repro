@@ -29,7 +29,7 @@ def open_application(deployment, *, clients, selection, load_reporting=None):
     @asynccontextmanager
     async def resources():
         async with configured as provider:
-            yield provider, partial(Session, provider, load_reporting=load_reporting), None
+            yield (provider, partial(Session, provider, load_reporting=load_reporting), None)
 
     return resources()
 
@@ -46,32 +46,53 @@ class Session:
         try:
             self.request = self.codec.decode(instructions.specification_bytes)
         except PayloadRejected as error:
-            return AnalysisFailure(code=FailureCode.INVALID_INPUT,
+            return AnalysisFailure(
+                code=FailureCode.INVALID_INPUT,
                 message="Simply2D requires an entries collection with SMILES and selected nuclei.",
-                error=error, reporting=self.reporting)
+                error=error,
+                reporting=self.reporting,
+            )
+
         report_condition.require_execution()
-        self.prepared = PreparedAnalysis(ProtectedEvidence("simply2d.input_digest.v1",
-            sha256(instructions.specification_bytes).hexdigest().encode()))
+
+        self.prepared = PreparedAnalysis(
+            ProtectedEvidence("simply2d.input_digest.v1", sha256(instructions.specification_bytes).hexdigest().encode())
+        )
+
         return self.prepared
 
     async def execute(self, prepared, *, report_condition):
-        if prepared is None or prepared is not self.prepared:
+        if (prepared is None) or (prepared is not self.prepared):
             raise ValueError("Cannot execute Simply2D: this session requires its unused prepared input.")
+
         self.prepared = None
+
         try:
-            result = await self.provider.inference(scientific_input=self.request,
-                                                   require_execution=report_condition.require_execution)
+            result = await self.provider.inference(
+                scientific_input=self.request,
+                require_execution=report_condition.require_execution
+            )
+
             require_complete_result(self.request, result)
         except ScientificRejection as error:
-            return AnalysisFailure(code=FailureCode.INPUT_REJECTED,
+            return AnalysisFailure(
+                code=FailureCode.INPUT_REJECTED,
                 message="The collection exceeds Simply2D's configured scientific work or result allowance.",
-                error=error, reporting=self.reporting)
+                error=error,
+                reporting=self.reporting,
+            )
         except Exception as error:
             raise AnalysisOutcomeUnresolved("Simply2D did not return a verified scientific report") from error
-        payload = EncodedPayload(codec=JsonDataclassCodec(format="simply2d.prediction.v1", value_type=PredictionResult),
-                                 value=result)
-        return AnalysisSuccess(result=payload, evidence=ProtectedEvidence("simply2d.result_digest.v1",
-            sha256(payload.content).hexdigest().encode()))
+
+        payload = EncodedPayload(
+            codec=JsonDataclassCodec(format="simply2d.prediction.v1", value_type=PredictionResult),
+            value=result
+        )
+
+        return AnalysisSuccess(
+            result=payload,
+            evidence=ProtectedEvidence("simply2d.result_digest.v1", sha256(payload.content).hexdigest().encode()),
+        )
 
     async def retire(self):
         self.prepared = None
