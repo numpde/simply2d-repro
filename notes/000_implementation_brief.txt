@@ -1,7 +1,5 @@
 **P0 should deliver one complete six-nucleus provider. Most design effort belongs in the scientific adapter and the request/result contract.** Artifact acquisition and runtime compatibility should start alongside that work because they can block the entire integration.
 
-The complete brief is also available as Simply2D-P0-implementation-brief.md[Simply2D-P0-implementation-brief.md](sandbox:/workspace/scratch/b4ebecec94fe/Simply2D-P0-implementation-brief.md).
-
 # Simply2D — P0 implementation brief
 
 ## 1. Objective and priority gradient
@@ -39,7 +37,7 @@ Use the released checkpoint for each nucleus. Keep the selection in one declarat
 | **¹¹B** | `models/heteronuclei/b11_finetune.pt` | Same execution pattern, independently trained parameters, B symmetry groups. |
 | **²⁹Si** | `models/heteronuclei/si29_finetune.pt` | Same execution pattern, independently trained parameters, Si symmetry groups. |
 
-The archive supplies checksums for these exact members. Earlier rounds, probe models, scratch controls and ablations are outside the production selection. [TU Wien Research Data](https://researchdata.tuwien.ac.at/records/3grjr-bv496?utm_source=chatgpt.com)
+The archive supplies checksums for these exact members. Earlier rounds, probe models, scratch controls and ablations are outside the production selection. [TU Wien Research Data](https://researchdata.tuwien.ac.at/records/3grjr-bv496)
 
 **A critical routing rule:** use the dedicated H checkpoint for H only. The generic prediction script also emits a carbon array from that checkpoint. However, the dedicated-H configuration initializes the network afresh and trains the H route without carbon replay. From that configuration and training code, the retained carbon head does not constitute the released carbon predictor. Carbon requests must use the separate carbon checkpoint. [H configuration](https://github.com/KratenaLab/simply2d/blob/f9f4a6042d333ae41dbfbc167164d0c98185003f/training/h1/configs/h1_dedicated_r2.yaml) · [Training implementation](https://github.com/KratenaLab/simply2d/blob/f9f4a6042d333ae41dbfbc167164d0c98185003f/training/h1/trainer_1h.py)
 
@@ -285,7 +283,7 @@ Explicit structured requests should reach the typed operation directly. If the e
 
 Record the scientific source revision, release record, selected archive members, checksums and adapter changes. Acquire them through the existing workflow and install immutable runtime assets.
 
-Carry the upstream MIT code notice, CC BY 4.0 model attribution and relevant upstream notices in the delivered repository/image documentation. The release explicitly distinguishes the code and weight licences. [TU Wien Research Data](https://researchdata.tuwien.ac.at/records/3grjr-bv496?utm_source=chatgpt.com)
+Carry the upstream MIT code notice, CC BY 4.0 model attribution and relevant upstream notices in the delivered repository/image documentation. The release explicitly distinguishes the code and weight licences. [TU Wien Research Data](https://researchdata.tuwien.ac.at/records/3grjr-bv496)
 
 Verify the bytes that will actually be decoded. Reuse an established verified-file or immutable-asset pattern and the most restrictive compatible checkpoint loading mode. If preparation is necessary, retain original and prepared identities within that workflow.
 

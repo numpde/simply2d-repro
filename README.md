@@ -1,5 +1,8 @@
 # Simply2D NMR provider
 
+Hub provider integration of **Simply2D**, developed by **Nicolas Kratena,
+Pia Gartlgruber, David Fröschl and Peter Gärtner (TU Wien / KratenaLab)**.
+
 Six-nucleus chemical-shift prediction from an ordered collection of molecular
 structures and reported conditions. Carbon results identify carbon atoms;
 hydrogen results are attached-proton means; F/P/B/Si results identify native
@@ -8,8 +11,34 @@ checkpoints. Native CUDA BF16 remains unqualified.
 
 The authoritative scientific scope is in
 [the implementation brief](notes/000_implementation_brief.txt). The
-[layout and panel record](notes/001_repository_layout.txt) distinguish proposed
+[layout and qualification note](notes/001_repository_layout.txt) distinguish proposed
 interfaces from implemented and qualified behavior.
+
+## Attribution and licences
+
+The Simply2D authors developed the scientific method, native code and released
+models. This repository supplies the Hub provider integration.
+
+- **Upstream code — MIT:** https://github.com/KratenaLab/simply2d,
+  pinned by the `model/upstream` Gitlink. The original copyright and MIT notice
+  remain with the source:
+  https://github.com/KratenaLab/simply2d/blob/f9f4a6042d333ae41dbfbc167164d0c98185003f/LICENSE.
+- **Data and model weights — CC BY 4.0:**
+  https://researchdata.tuwien.ac.at/records/3grjr-bv496;
+  release DOI: https://doi.org/10.48436/3grjr-bv496.
+  Licence: https://creativecommons.org/licenses/by/4.0/.
+  The authors request citation of their associated paper and this release.
+- **Source datasets:** NMRexp-C derives from NMRexp (Wang et al., 2025;
+  CC BY 4.0; https://doi.org/10.5281/zenodo.17296666). The ³¹P corpus also
+  includes Ilm-NMR-P31 (Hack et al., 2023; BSD-3-Clause), as credited in the
+  upstream README:
+  https://github.com/KratenaLab/simply2d/blob/f9f4a6042d333ae41dbfbc167164d0c98185003f/README.md#licence.
+
+The worker image carries the upstream MIT notice and README at
+`/usr/share/doc/simply2d/`. Reports identify the exact verified model members.
+These upstream terms do not select a licence for newly authored integration code.
+
+## Setup
 
 `make help` lists the maintained workflows. Host science dependencies are unnecessary.
 After cloning, initialize the exact source and install the authenticated shared hub:
@@ -23,16 +52,23 @@ The committed locks are operator inputs. Resolve new dependencies only when
 maintaining those locks (`packages/stage`, review, then `packages/apply`). Normal
 setup acquires the exact locked bytes and builds offline:
 
+Replace the example Docker context, network interface and wheel cache below
+with your own selections.
+
 ```sh
-make images/acquire DOCKER_CONTEXT=science NETWORK_INTERFACE=tun0
-make packages/acquire PROFILE=provider DOCKER_CONTEXT=science WHEELHOUSE=/home/ra/Downloads/wheelhouse NETWORK_INTERFACE=tun0
-make packages/acquire PROFILE=worker-cuda DOCKER_CONTEXT=science WHEELHOUSE=/home/ra/Downloads/wheelhouse NETWORK_INTERFACE=tun0
-make weights/download DOCKER_CONTEXT=science NETWORK_INTERFACE=tun0
-make build PROFILE=provider DOCKER_CONTEXT=science WHEELHOUSE=/home/ra/Downloads/wheelhouse
-make build PROFILE=worker-cuda DOCKER_CONTEXT=science WHEELHOUSE=/home/ra/Downloads/wheelhouse
-make test/provider DOCKER_CONTEXT=science
-make test/unit DOCKER_CONTEXT=science
-make test/model DOCKER_CONTEXT=science
+simply2d_docker_context=your-docker-context
+simply2d_network_interface=your-network-interface
+simply2d_wheelhouse=/path/to/wheelhouse
+
+make images/acquire DOCKER_CONTEXT="$simply2d_docker_context" NETWORK_INTERFACE="$simply2d_network_interface"
+make packages/acquire PROFILE=provider DOCKER_CONTEXT="$simply2d_docker_context" WHEELHOUSE="$simply2d_wheelhouse" NETWORK_INTERFACE="$simply2d_network_interface"
+make packages/acquire PROFILE=worker-cuda DOCKER_CONTEXT="$simply2d_docker_context" WHEELHOUSE="$simply2d_wheelhouse" NETWORK_INTERFACE="$simply2d_network_interface"
+make weights/download DOCKER_CONTEXT="$simply2d_docker_context" NETWORK_INTERFACE="$simply2d_network_interface"
+make build PROFILE=provider DOCKER_CONTEXT="$simply2d_docker_context" WHEELHOUSE="$simply2d_wheelhouse"
+make build PROFILE=worker-cuda DOCKER_CONTEXT="$simply2d_docker_context" WHEELHOUSE="$simply2d_wheelhouse"
+make test/provider DOCKER_CONTEXT="$simply2d_docker_context"
+make test/unit DOCKER_CONTEXT="$simply2d_docker_context"
+make test/model DOCKER_CONTEXT="$simply2d_docker_context"
 ```
 
 Choose the actual Docker context and wheel pool for your host; acquisition
@@ -46,23 +82,22 @@ provider/unit tests need no checkpoints, credentials or GPUs.
 
 Assets and resumable partials stay in `data/checkpoints`, outside transient runs.
 `weights/download` resumes through the shared transfer owner; completed files are
-verified and preserved. `make weights/check DOCKER_CONTEXT=science` verifies them
+verified and preserved. `make weights/check DOCKER_CONTEXT="$simply2d_docker_context"` verifies them
 offline. Runs retain their evidence under `tmp/`; use the shared cleanup commands.
 
 ## Localhost deployment
 
-The localhost deployment runs on CPU. Before API startup,
-provision its API credential at
-`/home/ra/.local/share/nmr/credentials/nmr.localhost/dev-local/simply2d-fw-a/credential.json`,
-the API trust certificate at `secrets/localhost/api-ca.pem`, and the shared API
-proxy/outbox volumes named in `deployments/localhost/provider.yaml`.
+The localhost deployment runs on CPU. Before API startup, use your API
+deployment's provisioning workflow to create the API credential, trust
+certificate and shared proxy/outbox grants referenced by
+`deployments/localhost/provider.yaml`. Keep credentials outside Git.
 
 The provider also needs a chat endpoint for plain English requests. Provision
-`interpreters/provider/openai-chat-completions.d/` next to `credential.json`
-with the endpoint TOML and its sibling key file. Mounts are read-only. The SDK
-reads the files at startup and uses the shared proxy for interpreter requests.
+the endpoint TOML and its sibling key file at the locations configured by
+the deployment. Mounts are read-only. The SDK reads the files at startup
+and uses the shared proxy for interpreter requests.
 
-Run `make interpreter/model-behavior DOCKER_CONTEXT=science` to check the
+Run `make interpreter/model-behavior DOCKER_CONTEXT="$simply2d_docker_context"` to check the
 [prose examples](tests/README.md#live-interpreter) against that endpoint
 without starting services or submitting Jobs. `make test/provider` stays offline.
 
@@ -72,11 +107,11 @@ image admission and startup probes without changing deployed services.
 
 ```sh
 chmod 0644 deployments/localhost/config/provider.toml model/release.toml
-make config DEPLOYMENT=localhost DOCKER_CONTEXT=science
-make qualify DEPLOYMENT=localhost DOCKER_CONTEXT=science
-make up DEPLOYMENT=localhost DOCKER_CONTEXT=science
-make status DEPLOYMENT=localhost DOCKER_CONTEXT=science
-make down DEPLOYMENT=localhost DOCKER_CONTEXT=science
+make config DEPLOYMENT=localhost DOCKER_CONTEXT="$simply2d_docker_context"
+make qualify DEPLOYMENT=localhost DOCKER_CONTEXT="$simply2d_docker_context"
+make up DEPLOYMENT=localhost DOCKER_CONTEXT="$simply2d_docker_context"
+make status DEPLOYMENT=localhost DOCKER_CONTEXT="$simply2d_docker_context"
+make down DEPLOYMENT=localhost DOCKER_CONTEXT="$simply2d_docker_context"
 ```
 
 The shared deployment owner runs offline admission before replacing a service.
@@ -153,14 +188,3 @@ graphs on all six routes, an eight-graph 800-node batch near the preparation cap
 and 32 entries totalling 1,024 nodes on the C/H routes. Observed qualification
 process peak RSS was about 2.66 GiB within the 8 GiB container grant. These are
 measured boundary workloads, not an exhaustive saturation of every byte limit.
-
-## Source and attribution
-
-Native source: https://github.com/KratenaLab/simply2d at the committed
-`model/upstream` Gitlink. Its MIT notice remains with the source.
-Released models: https://researchdata.tuwien.ac.at/records/3grjr-bv496,
-under the publisher's CC BY 4.0 data/model terms. The worker image carries the upstream MIT notice and README at
-`/usr/share/doc/simply2d/`. Reports identify the exact verified model members.
-The publisher and authors retain attribution for the models; see the record above
-and https://creativecommons.org/licenses/by/4.0/. These upstream terms do not select
-a licence for newly authored integration code.
