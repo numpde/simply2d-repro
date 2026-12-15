@@ -1,6 +1,5 @@
 services:
   provider:
-    # Read the canonical local copies directly; no startup copy or secret volume.
     volumes:
     - type: bind
       source: deployments/localhost/config
@@ -11,6 +10,12 @@ services:
     - type: bind
       source: /home/ra/.local/share/nmr/credentials/nmr.localhost/dev-local/simply2d-fw-a/credential.json
       target: /run/credentials/credential.json
+      read_only: true
+      bind:
+        create_host_path: false
+    - type: bind
+      source: /home/ra/.local/share/nmr/credentials/nmr.localhost/dev-local/simply2d-fw-a/interpreters/provider/openai-chat-completions.d
+      target: /run/credentials/interpreters/provider/openai-chat-completions.d
       read_only: true
       bind:
         create_host_path: false

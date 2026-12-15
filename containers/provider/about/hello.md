@@ -1,1 +1,11 @@
-Predict 13C, 1H, 19F, 31P, 11B and 29Si chemical shifts. Submit JSON with ordered `entries` containing `smiles`, selected `nuclei`, optional `solvent` and optional `entry_id`. Duplicates stay separate. Optional `output` settings are `verbosity` (low, medium, max) and `shift_significant_digits` (1–10). Defaults are medium and 4. All `simply2d.prediction.v2` reports include mapped sites, outcomes and model identities. Medium adds input SMILES and max adds runtime versions. Shifts in ppm describe carbon atoms, attached-proton means including heteroatoms, or heteronuclear symmetry groups. No peak matching, J couplings or resolved proton assignments.
+Predict NMR chemical shifts in ppm for ¹H, ¹³C, ¹⁹F, ³¹P, ¹¹B and ²⁹Si. Give the structure as SMILES and choose the nuclei. A language model reads requests written in plain English. You can also send JSON to skip that step.
+
+Plain English
+Predict ¹H and ¹³C shifts for ethanol (CCO) in CDCl3.
+
+JSON
+{"entries":[{"smiles":"CCO","nuclei":["1H","13C"],"solvent":"CDCl3"}]}
+
+For several molecules or solvents, list each combination separately. Results follow your order, including repeats. Each shift points to the atom or group it describes. For ¹H you get one average for the hydrogens attached to each atom.
+
+The default is four significant digits and medium detail. “low” gives shifts and atom labels. “medium” adds input SMILES. “max” adds software versions and device. Ask in words or add "output":{"verbosity":"max","shift_significant_digits":5} alongside "entries". Choose 1 to 10 significant digits. Results use simply2d.prediction.v2.

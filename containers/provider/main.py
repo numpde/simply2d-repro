@@ -7,6 +7,7 @@ from functools import partial
 from hashlib import sha256
 
 from application import CONSUMER_ID, DISPLAY_NAME, open_application
+from job_input import INTERPRETER_PROMPT, input_pre_start_delay_seconds
 from provider_core.adapters.nmr.v1.hello import hello_body
 from provider_core.configuration import ConfigurationSnapshot
 from provider_core.delivery_worker import require_delivery_retry_settings
@@ -14,6 +15,7 @@ from provider_core.diagnostic_reporting import ReportingSettings
 from provider_core.diagnostic_text import DEFAULT_LOG_LEVEL, configure_logging
 from provider_core.execution import ConditionRecovery, ObservationRecovery, require_execution_settings
 from provider_core.hello_publisher import fixed_hello_retry_policy
+from provider_core.interpreter_settings import InterpreterSettings, read_interpreter_endpoints
 from provider_core.job_service import HostFailurePolicy, JobOffering, JobService, JobServicePolicy, serve_provider
 from provider_core.lifetime import ProviderLifetime
 from provider_core.provider_clients import ProviderClients
@@ -38,7 +40,7 @@ async def serve(*, config: pathlib.Path, check_config: bool = False) -> None:
     load_reporting = partial(ReportingSettings.load, config)
     about = pathlib.Path(__file__).with_name("about")
     provider_description = (about / "provider.md").read_text(encoding="utf-8").strip()
-    offering_description = (about / "hello.md").read_text(encoding="utf-8").strip().format_map(deployment["offering"])
+    offering_description = (about / "hello.md").read_text(encoding="utf-8").strip()
 
     provider_generation = sha256(
         startup_snapshot.revision_bytes
@@ -48,9 +50,21 @@ async def serve(*, config: pathlib.Path, check_config: bool = False) -> None:
         + provider_description.encode()
         + b"\0"
         + offering_description.encode()
+        + b"\0"
+        + INTERPRETER_PROMPT.encode()
     ).hexdigest()
 
     api_clients = ProviderClients.from_config(deployment["api"], grants=SharedGrants(**deployment["shared"]))
+    interpreter_configuration = deployment["interpreter"]
+
+    interpreter_settings = InterpreterSettings.from_config(
+        {
+            "endpoints": read_interpreter_endpoints(interpreter_configuration["directory"]),
+            "policy": interpreter_configuration["policy"],
+            "transport": interpreter_configuration["transport"],
+        }
+    )
+
     service_policy = JobServicePolicy(**deployment["service"]["policy"])
 
     observation_recovery = ObservationRecovery(
@@ -79,8 +93,6 @@ async def serve(*, config: pathlib.Path, check_config: bool = False) -> None:
 
     analysis_offering = AnalysisOffering(deployment["offering"]["analysis_kind"], offering_description)
 
-    # Validate the exact announcement before model entry, using the same SDK
-    # serializer as publication; discard bytes rather than retain another body.
     hello_body(display_name=DISPLAY_NAME, description=provider_description, analysis_offerings=(analysis_offering,))
 
     provider_lifetime = ProviderLifetime(pathlib.Path(deployment["service"]["lifetime_directory"]))
@@ -88,11 +100,12 @@ async def serve(*, config: pathlib.Path, check_config: bool = False) -> None:
     application_resources = open_application(
         deployment=deployment,
         release_document=release_snapshot.document,
+        interpreter_settings=interpreter_settings,
         load_reporting=load_reporting,
     )
 
     def new_service(application_state: tuple, *, stopping: asyncio.Event) -> JobService:
-        (scientific_provider, new_session, pre_start_delay_seconds) = application_state
+        (scientific_provider, new_session) = application_state
 
         return JobService(
             provider_ref=api_clients.provider_ref,
@@ -103,6 +116,7 @@ async def serve(*, config: pathlib.Path, check_config: bool = False) -> None:
                     consumer_id=CONSUMER_ID,
                     generation=provider_generation,
                     new_session=new_session,
+                    input_pre_start_delay_seconds=partial(input_pre_start_delay_seconds, interpreter_settings),
                     maximum_terminal_bytes=service_admission.maximum_terminal_bytes,
                 ),
             ),
@@ -126,21 +140,19 @@ async def serve(*, config: pathlib.Path, check_config: bool = False) -> None:
                 retry_seconds=observation_recovery.backoff_max_seconds,
             ),
             on_hello_accepted=None,
-            pre_start_delay_seconds=pre_start_delay_seconds,
-            diagnostic_secrets=(),
+            pre_start_delay_seconds=None,
+            diagnostic_secrets=interpreter_settings.diagnostic_secrets,
             reporting=startup_reporting,
         )
 
     if check_config:
-        # All direct inputs and static SDK policy above are admitted; application
-        # resource entry, model initialization and network access have not begun.
         return
 
     await serve_provider(
         lifetime=provider_lifetime,
         resources=application_resources,
         new_service=new_service,
-        diagnostic_secrets=(),
+        diagnostic_secrets=interpreter_settings.diagnostic_secrets,
         reporting=startup_reporting,
     )
 

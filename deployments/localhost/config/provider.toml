@@ -129,3 +129,21 @@ backoff_max_seconds = 30
 window_seconds = 90
 backoff_max_seconds = 30
 
+[interpreter.policy]
+interpretation_budget_seconds = 120
+reject_combined_messages_and_tools_over_bytes = 32768
+end_model_visit_after_turns = 6
+end_model_visit_after_rejections = 3
+total_http_attempts_per_turn = 2
+connection_timeout_seconds = 10
+retain_history_up_to_bytes = 131072
+retain_history_up_to_records = 16
+
+[interpreter.transport]
+retirement_seconds = 10
+request_bytes = 65536
+response_bytes = 32768
+proxy_socket = "/run/nmr-api-proxy/proxy.sock"
+
+[interpreter]
+directory = "/run/credentials/interpreters/provider/openai-chat-completions.d"

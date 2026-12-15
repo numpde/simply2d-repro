@@ -6,6 +6,10 @@ from enum import auto
 from functools import partial
 from hashlib import sha256
 
+from job_input import INPUT_TOOL, interpret, requires_interpreter
+from prediction_report import encode_report
+from provider import Provider, open_provider
+
 from provider_core.analysis import (
     AnalysisFailure,
     AnalysisOutcomeUnresolved,
@@ -17,13 +21,12 @@ from provider_core.analysis import (
 from provider_core.attempt_record import AcknowledgedAttempt, ProtectedEvidence
 from provider_core.contribution_errors import ErrorCode, ScientificRejection
 from provider_core.diagnostic_reporting import ReportingSettings
-from provider_core.payload import JsonDataclassCodec, PayloadRejected
+from provider_core.interpreter import InterpretationFailed, InterpretationInputRejected
+from provider_core.interpreter_settings import InterpreterSettings
+from provider_core.payload import PayloadRejected
 from provider_core.validation.upstream.nmr.v1.job_input import VerifiedJobInput
 from wire import PredictionRequest, require_complete_result
 
-from job_input import JobInput
-from prediction_report import encode_report
-from provider import Provider, open_provider
 
 DISPLAY_NAME = "Simply2D"
 CONSUMER_ID = "simply2d"
@@ -33,6 +36,7 @@ class FailureCode(ErrorCode):
     """Public refusals whose original diagnostics remain owned by the SDK."""
 
     INVALID_INPUT = auto()
+    INTERPRETATION_FAILED = auto()
     INPUT_REJECTED = auto()
 
 
@@ -40,6 +44,7 @@ def open_application(
     *,
     deployment: Mapping,
     release_document: Mapping,
+    interpreter_settings: InterpreterSettings,
     load_reporting: Callable[[], ReportingSettings] | None = None,
 ) -> AbstractAsyncContextManager:
     """Own scientific residence and construct one typed session per Attempt."""
@@ -51,9 +56,16 @@ def open_application(
     )
 
     @asynccontextmanager
-    async def resources() -> AsyncIterator[tuple[Provider, Callable[..., Session], None]]:
+    async def resources() -> AsyncIterator[tuple[Provider, Callable[..., Session]]]:
         async with configured_provider as provider:
-            yield (provider, partial(Session, provider, load_reporting=load_reporting), None)
+            new_session = partial(
+                Session,
+                provider,
+                interpreter_settings=interpreter_settings,
+                load_reporting=load_reporting
+            )
+
+            yield (provider, new_session)
 
     return resources()
 
@@ -61,10 +73,17 @@ def open_application(
 class Session:
     """Own one Attempt's prepared input and complete scientific report."""
 
-    def __init__(self, provider: Provider, *, load_reporting: Callable[[], ReportingSettings] | None = None) -> None:
+    def __init__(
+        self,
+        provider: Provider,
+        *,
+        interpreter_settings: InterpreterSettings,
+        load_reporting: Callable[[], ReportingSettings] | None = None,
+    ) -> None:
         self.provider = provider
         self.reporting = ReportingSettings.load() if load_reporting is None else load_reporting()
-        self.codec = JsonDataclassCodec(format="simply2d.job_input.v1", value_type=JobInput)
+        self.interpreter_settings = interpreter_settings
+        self.interpreter = None
         self.job_input = None
         self.prepared = None
 
@@ -78,13 +97,33 @@ class Session:
         """Decode the collection without dispatch and retain a single-use handle."""
 
         try:
-            job_input = self.codec.decode(instructions.specification_bytes)
-        except PayloadRejected as error:
+            specification = instructions.specification_text
+
+            if requires_interpreter(specification):
+                self.interpreter = self.interpreter_settings.new_interpreter(reporting=self.reporting)
+
+                job_input = await interpret(
+                    self.interpreter,
+                    specification,
+                    require_execution=report_condition.require_execution
+                )
+            else:
+                job_input = INPUT_TOOL.codec.decode(instructions.specification_bytes)
+        except PayloadRejected as invalid_input:
             return AnalysisFailure(
                 code=FailureCode.INVALID_INPUT,
                 message="Check the Simply2D entries, selected nuclei and optional output settings.",
-                error=error,
+                error=invalid_input,
                 reporting=self.reporting,
+                diagnostic_secrets=self.interpreter_settings.diagnostic_secrets,
+            )
+        except (InterpretationFailed, InterpretationInputRejected) as interpretation_error:
+            return AnalysisFailure(
+                code=FailureCode.INTERPRETATION_FAILED,
+                message="Could not interpret the requested structures and nuclei. Supply explicit SMILES and nuclei or submit entries as JSON.",
+                error=interpretation_error,
+                reporting=self.reporting,
+                diagnostic_secrets=self.interpreter_settings.diagnostic_secrets,
             )
 
         report_condition.require_execution()
@@ -119,12 +158,13 @@ class Session:
 
             require_complete_result(scientific_request, scientific_report)
             public_report = encode_report(self.job_input, scientific_report, self.provider.max_result_bytes)
-        except ScientificRejection as error:
+        except ScientificRejection as scientific_refusal:
             return AnalysisFailure(
                 code=FailureCode.INPUT_REJECTED,
                 message="The collection exceeds Simply2D's configured scientific work or result allowance.",
-                error=error,
+                error=scientific_refusal,
                 reporting=self.reporting,
+                diagnostic_secrets=self.interpreter_settings.diagnostic_secrets,
             )
         except Exception as error:
             raise AnalysisOutcomeUnresolved("Simply2D did not return a verified scientific report") from error
@@ -138,3 +178,6 @@ class Session:
         """Release this Attempt's input while the SDK owns scientific settlement."""
         self.prepared = None
         self.job_input = None
+
+        if self.interpreter is not None:
+            await self.interpreter.retire()

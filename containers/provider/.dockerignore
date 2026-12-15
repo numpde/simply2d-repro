@@ -5,6 +5,8 @@
 !application.py
 !job_input.py
 !prediction_report.py
+!prompts/
+!prompts/interpreter.md
 !about/
 !about/provider.md
 !about/hello.md

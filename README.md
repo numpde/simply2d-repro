@@ -49,13 +49,16 @@ Assets and resumable partials stay in `data/checkpoints`, outside transient runs
 verified and preserved. `make weights/check DOCKER_CONTEXT=science` verifies them
 offline. Runs retain their evidence under `tmp/`; use the shared cleanup commands.
 
-The localhost deployment is a CPU qualification topology. Before API startup,
+The localhost deployment runs on CPU. Before API startup,
 provision its API credential at
 `/home/ra/.local/share/nmr/credentials/nmr.localhost/dev-local/simply2d-fw-a/credential.json`,
 the API trust certificate at `secrets/localhost/api-ca.pem`, and the shared API
-proxy/outbox volumes named in `deployments/localhost/provider.yaml`. These belong
-to the maintained NMR API provisioning lane; startup mounts them directly.
-The offering uses the existing `peaks_from_mol` analysis kind.
+proxy/outbox volumes named in `deployments/localhost/provider.yaml`.
+
+The provider also needs a chat endpoint for plain English requests. Provision
+`interpreters/provider/openai-chat-completions.d/` next to `credential.json`
+with the endpoint TOML and its sibling key file. Mounts are read-only. The SDK
+reads the files at startup and uses the shared proxy for interpreter requests.
 
 Prepare the public startup files' permissions on each deployment host; Git does
 not preserve group-write permissions. `qualify` runs the selected deployment's
@@ -76,7 +79,11 @@ retries stay with the SDK. Scientific failures are never automatically replayed.
 
 ## Request and result
 
-Send structured JSON. A single molecule is a one-entry collection:
+Submit a `peaks_from_mol` Job in plain English or JSON. For example,
+
+> Predict ¹³C, ¹H and ¹⁹F shifts for COc1ccc(F)cc1 in CDCl3. Use maximum detail and five significant digits.
+
+The equivalent JSON is
 
 ```json
 {"entries":[{"smiles":"COc1ccc(F)cc1","nuclei":["13C","1H","19F"],"solvent":"CDCl3"}],"output":{"verbosity":"max","shift_significant_digits":5}}
@@ -91,10 +98,13 @@ The collection preserves repeated structures and labels under separate condition
 ]}
 ```
 
-The SDK derives the Job schema from `JobInput` and the worker's molecular records. Unrecognized fields or
-nuclei are rejected. Prose interpretation is not configured. Native solvent
-normalization distinguishes unknown, named and other/mixed solvents. Each loaded
-model reports whether it actually consumes solvent conditioning.
+The provider sends prose to the configured language model. Include the SMILES
+and selected nuclei for each molecule. Text starting with `{` or `[` after
+leading whitespace always goes to the JSON decoder, even if malformed.
+For a SMILES starting with a bracket, start the sentence with “Predict”.
+Both routes use the same SDK schema. It rejects unknown fields and nuclei.
+Native solvent normalization distinguishes unknown, named and other/mixed solvents.
+Each model reports whether it uses the solvent.
 
 `simply2d.prediction.v2` returns one entry outcome per occurrence, in input order.
 The optional `output` object controls the public report only. The default is

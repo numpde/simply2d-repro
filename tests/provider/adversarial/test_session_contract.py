@@ -2,15 +2,41 @@
 
 from dataclasses import replace
 
-from application import Session
 from provider_core.analysis import AnalysisFailure, AnalysisOutcomeUnresolved
 from provider_core.contribution_errors import ScientificRejection
+from provider_core.diagnostic_reporting import ReportingSettings
 from session_cases import SessionCase
 from wire import SitePrediction
 
 
 class SessionBoundaryTests(SessionCase):
     """Challenge scientific dispatch and publication through the Attempt owner."""
+
+    async def test_malformed_json_never_falls_back_to_prose(self) -> None:
+        """A syntax error cannot authorize sharing structured input with a model."""
+
+        for malformed_json in ('  {"entries":', ' [{"smiles":"CC"}]'):
+            with self.subTest(malformed_json=malformed_json):
+                analysis_session = self.new_session()
+                preparation_outcome = await self.prepare_specification(malformed_json, analysis_session)
+
+                self.assertIsInstance(preparation_outcome, AnalysisFailure)
+                self.assertEqual("invalid_input", preparation_outcome.code.value)
+                self.assertFalse(self.chat_endpoint.messages)
+
+    async def test_incomplete_prose_is_an_interpretation_failure_before_science(self) -> None:
+        """A model reporting missing observations cannot reject a molecule."""
+
+        self.chat_endpoint.proposals = [
+            ("report_interpretation_problem", {"explanation": "No SMILES supplied."}),
+        ]
+
+        preparation_outcome = await self.prepare_specification("Predict 13C for vanillin.")
+
+        self.assertIsInstance(preparation_outcome, AnalysisFailure)
+        self.assertEqual("interpretation_failed", preparation_outcome.code.value)
+        self.assertTrue(self.chat_endpoint.retirement_confirmed)
+        self.scientific_provider.inference.assert_not_awaited()
 
     async def test_refuse_invalid_output_preferences_before_dispatch(self) -> None:
         """The same strict contract covers display choices and scientific inputs."""
@@ -40,7 +66,7 @@ class SessionBoundaryTests(SessionCase):
         with self.assertRaises(AnalysisOutcomeUnresolved) as unresolved:
             await self.analysis_session.execute(prepared_request, report_condition=self.execution_condition)
 
-        self.assertIn("report_bytes=", str(unresolved.exception.__cause__))
+        self.assertIsInstance(unresolved.exception.__cause__, ValueError)
         self.scientific_provider.inference.assert_awaited_once()
 
     async def test_rounding_overflow_cannot_be_published_as_a_shift(self) -> None:
@@ -95,9 +121,7 @@ class SessionBoundaryTests(SessionCase):
     async def test_foreign_preparation_cannot_dispatch_science(self) -> None:
         """A second session cannot consume another session's preparation handle."""
         prepared_request = await self.prepare_default_request()
-        foreign_session = Session(self.scientific_provider, load_reporting=lambda: self.reporting_settings)
-
-        self.addAsyncCleanup(foreign_session.retire)
+        foreign_session = self.new_session()
 
         with self.assertRaises(ValueError):
             await foreign_session.execute(prepared_request, report_condition=self.execution_condition)
@@ -132,7 +156,10 @@ class SessionBoundaryTests(SessionCase):
         self.scientific_provider.inference.assert_not_awaited()
 
     async def test_known_scientific_refusal_keeps_its_settled_failure_meaning(self) -> None:
-        """An explicit scientific admission refusal must not become execution uncertainty."""
+        """A refusal uses the Attempt's reporting snapshot even after a configuration change."""
+        original_reporting = self.reporting_settings
+        self.reporting_settings = ReportingSettings(logging_level_name="DEBUG")
+
         prepared_request = await self.prepare_default_request()
 
         self.scientific_provider.inference.side_effect = ScientificRejection(
@@ -146,6 +173,8 @@ class SessionBoundaryTests(SessionCase):
         )
 
         self.assertIsInstance(analysis_outcome, AnalysisFailure)
+        self.assertEqual("input_rejected", analysis_outcome.code.value)
+        self.assertIs(original_reporting, analysis_outcome.reporting)
         self.scientific_provider.inference.assert_awaited_once()
 
     async def test_incomplete_or_misindexed_worker_envelope_cannot_be_published(self) -> None:
@@ -162,9 +191,8 @@ class SessionBoundaryTests(SessionCase):
 
         for (envelope_fault, returned_entries) in malformed_envelopes:
             with self.subTest(envelope_fault=envelope_fault):
-                analysis_session = Session(self.scientific_provider, load_reporting=lambda: self.reporting_settings)
+                analysis_session = self.new_session()
 
-                self.addAsyncCleanup(analysis_session.retire)
                 prepared_request = await self.prepare_specification(analysis_session=analysis_session)
 
                 self.scientific_provider.inference.return_value = replace(
