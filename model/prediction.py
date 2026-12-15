@@ -202,7 +202,7 @@ class Predictor:
             for entry in entries
         ]
 
-        result = PredictionResult("simply2d.prediction.v1", list(self.identities), self.identity(), results)
+        result = PredictionResult(list(self.identities), self.identity(), results)
 
         encoded_result_bytes = len(
             json.dumps(asdict(result), ensure_ascii=True, allow_nan=False, separators=(",", ":")).encode()

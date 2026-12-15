@@ -96,7 +96,6 @@ class ModelIdentity:
 class PredictionResult:
     """Return the complete collection with loaded-model and runtime provenance."""
 
-    schema_id: str
     models: list[ModelIdentity]
     runtime: dict[str, str]
     entries: list[EntryResult]

@@ -45,7 +45,6 @@ class SessionCase(IsolatedAsyncioTestCase):
         """Capture reporting and register retirement for every fixture session."""
 
         self.reference_report = PredictionResult(
-            "simply2d.prediction.v1",
             [
                 ModelIdentity(
                     nucleus="13C",
