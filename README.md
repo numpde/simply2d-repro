@@ -98,11 +98,9 @@ The collection preserves repeated structures and labels under separate condition
 ]}
 ```
 
-The provider sends prose to the configured language model. Separate each
-SMILES with spaces or commas and specify the nuclei. Check the interpreted
-entries in the report. Use JSON when exact membership, order or conditions
-matter. Text starting with `{` or `[` after
-leading whitespace always goes to the JSON decoder, even if malformed.
+The language model extracts the entries from prose. For several samples,
+give each one a line with its full SMILES, isotopes and solvent. JSON
+bypasses the language model. A leading `{` or `[` selects the JSON decoder.
 For a SMILES starting with a bracket, start the sentence with “Predict”.
 Both routes use the same SDK schema. It rejects unknown fields and nuclei.
 Native solvent normalization distinguishes unknown, named and other/mixed solvents.

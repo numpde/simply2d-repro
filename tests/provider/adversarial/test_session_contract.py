@@ -63,6 +63,76 @@ class SessionBoundaryTests(SessionCase):
 
         self.assertEqual(["CCO", "CN", "CCO"], [molecule.smiles for molecule in submitted_entries])
 
+    async def test_prose_cannot_invent_occurrences_or_conditions(self) -> None:
+        """One SMILES can serve several solvents only when the request supplies them."""
+        ethanol = {"smiles": "CCO", "nuclei": ["13C"], "solvent": "CDCl3"}
+
+        self.chat_endpoint.proposals = [
+            ("submit_input", {"entries": [ethanol, ethanol]}),
+            ("submit_input", {"entries": [ethanol, {**ethanol, "solvent": "D2O"}]}),
+            ("submit_input", {"entries": [{**ethanol, "entry_id": "invented"}]}),
+        ]
+
+        preparation_outcome = await self.prepare_specification("Predict 13C for CCO in CDCl3.")
+
+        self.assertIsInstance(preparation_outcome, AnalysisFailure)
+        self.assertEqual("interpretation_failed", preparation_outcome.code.value)
+        self.scientific_provider.inference.assert_not_awaited()
+
+    async def test_prose_cannot_drop_repeats_or_change_explicit_isotopes(self) -> None:
+        """A repeated molecule and both named nuclei belong to this request."""
+        ethanol = {"smiles": "CCO", "nuclei": ["1H", "13C"]}
+
+        self.chat_endpoint.proposals = [
+            ("submit_input", {"entries": [ethanol]}),
+            ("submit_input", {"entries": [{**ethanol, "nuclei": ["13C"]}] * 2}),
+            ("submit_input", {"entries": [{**ethanol, "nuclei": ["1H", "19F"]}] * 2}),
+        ]
+
+        preparation_outcome = await self.prepare_specification("Predict ¹H and ¹³C for CCO, CCO.")
+
+        self.assertIsInstance(preparation_outcome, AnalysisFailure)
+        self.assertEqual("interpretation_failed", preparation_outcome.code.value)
+        self.scientific_provider.inference.assert_not_awaited()
+
+    async def test_independent_samples_cannot_exchange_nuclei_or_solvents(self) -> None:
+        """Facts from a neighbouring sample cannot justify a proposal."""
+        ethanol = {"entry_id": "A", "smiles": "CCO", "nuclei": ["1H"], "solvent": "CDCl3"}
+        methylamine = {"entry_id": "B", "smiles": "CN", "nuclei": ["13C"], "solvent": "D2O"}
+
+        self.chat_endpoint.proposals = [
+            ("submit_input", {"entries": [{**ethanol, "nuclei": ["13C"]}, {**methylamine, "nuclei": ["1H"]}]}),
+            ("submit_input", {"entries": [{**ethanol, "solvent": "D2O"}, {**methylamine, "solvent": "CDCl3"}]}),
+            ("submit_input", {"entries": [{**ethanol, "entry_id": "B"}, {**methylamine, "entry_id": "A"}]}),
+        ]
+
+        preparation_outcome = await self.prepare_specification(
+            "A: Predict ¹H for CCO in CDCl3.\n"
+            "B: Predict ¹³C for CN in D2O."
+        )
+
+        self.assertIsInstance(preparation_outcome, AnalysisFailure)
+        self.assertEqual("interpretation_failed", preparation_outcome.code.value)
+        self.scientific_provider.inference.assert_not_awaited()
+
+    async def test_prose_cannot_drop_a_distinct_sample_line(self) -> None:
+        """Both samples request the same isotope, so a global isotope check would pass."""
+
+        self.chat_endpoint.proposals = [
+            ("submit_input", {"entries": [{"smiles": "CCO", "nuclei": ["13C"]}]}),
+            ("submit_input", {"entries": [{"smiles": "CN", "nuclei": ["13C"]}]}),
+            ("report_interpretation_problem", {"explanation": "Incomplete extraction."}),
+        ]
+
+        preparation_outcome = await self.prepare_specification(
+            "Predict 13C for CCO.\n"
+            "Predict 13C for CN."
+        )
+
+        self.assertIsInstance(preparation_outcome, AnalysisFailure)
+        self.assertEqual("interpretation_failed", preparation_outcome.code.value)
+        self.scientific_provider.inference.assert_not_awaited()
+
     async def test_refuse_invalid_output_preferences_before_dispatch(self) -> None:
         """The same strict contract covers display choices and scientific inputs."""
 

@@ -14,6 +14,18 @@ from wire import PredictionEntry, PredictionRequest, SitePrediction
 class SessionContractTests(SessionCase):
     """Preserve typed scientific input, terminal bytes and captured reporting."""
 
+    async def test_repeated_isotopic_smiles_do_not_add_a_requested_nucleus(self) -> None:
+        """An isotope in a structure is independent of the requested spectrum."""
+        carbon_labelled = {"smiles": "[13CH3]O", "nuclei": ["1H"], "solvent": "CDCl3"}
+        self.chat_endpoint.proposals = [("submit_input", {"entries": [carbon_labelled, carbon_labelled]})]
+
+        prepared_request = await self.prepare_specification(
+            "Predict ¹H for [13CH3]O in CDCl₃.\n"
+            "¹H for [13CH3]O in CDCl₃."
+        )
+
+        self.assertIsInstance(prepared_request, PreparedAnalysis)
+
     async def test_correct_prose_proposal_before_dispatching_ordered_occurrences_once(self) -> None:
         """Only the corrected proposal may supply the worker and public report."""
         job_text = "Predict ¹³C for CC (sample A) twice, in CDCl3 then D2O. Max detail, two significant digits."
