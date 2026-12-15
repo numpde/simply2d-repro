@@ -15,24 +15,34 @@ The released data and model weights use [CC BY 4.0](https://creativecommons.org/
 See the [source dataset credits](https://github.com/KratenaLab/simply2d/blob/f9f4a6042d333ae41dbfbc167164d0c98185003f/README.md#licence)
 for NMRexp and Ilm-NMR-P31.
 
-## Example
+## Predicting ¹³C shifts for ethanol in two solvents
 
-Submit a `peaks_from_mol` request in English or JSON.
+### Job input
+
+Submit this sentence as the `peaks_from_mol` job specification.
 
 > Predict ¹³C shifts for CCO in DMSO-d6 and again in CDCl3.
+
+### Published result
+
+The report lists DMSO-d6 first and CDCl3 second. For each solvent, it gives
+two predicted shifts in ppm, one for ethanol’s CH₃ carbon and one for its
+CH₂ carbon.
+
+### How the provider interpreted the request
+
+The API exposes the original sentence and the report. The JSON below
+reconstructs the provider’s internal input from that report.
 
 ```json
 {
   "entries": [
-    {"smiles": "CCO", "nuclei": ["13C"], "solvent": "DMSO-d6"},
-    {"smiles": "CCO", "nuclei": ["13C"], "solvent": "CDCl3"}
-  ]
+    {"smiles": "CCO", "nuclei": ["13C"], "solvent": "DMSO-d6", "entry_id": null},
+    {"smiles": "CCO", "nuclei": ["13C"], "solvent": "CDCl3", "entry_id": null}
+  ],
+  "output": {"verbosity": "medium", "shift_significant_digits": 4}
 }
 ```
-
-Results follow input order and report shifts in ppm. Each ¹³C shift maps to
-one carbon atom. For ¹H, each value averages the protons attached to one atom.
-For ¹⁹F, ³¹P, ¹¹B and ²⁹Si, each value averages symmetry-equivalent atoms.
 
 ## Localhost deployment
 
