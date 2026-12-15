@@ -21,16 +21,17 @@ for NMRexp and Ilm-NMR-P31.
 
 > Predict ¹³C shifts for CCO in DMSO-d6 and again in CDCl3.
 
-### Result summary
+### Predicted ¹³C shifts
 
-The report lists DMSO-d6 first and CDCl3 second. For each solvent, it gives
-two predicted shifts in ppm, one for ethanol’s CH₃ carbon and one for its
-CH₂ carbon.
+| Solvent | CH₃ (ppm) | CH₂ (ppm) |
+| --- | ---: | ---: |
+| DMSO-d6 | 18.29 | 57.29 |
+| CDCl3 | 17.97 | 58.6 |
 
-### How the provider interpreted the request
+The JSON result (`simply2d.prediction.v2`) identifies the atoms as
+`[CH3:1][CH2:2][OH:3]`.
 
-The API exposes the submitted job specification and the published report. The JSON below
-reconstructs the provider’s internal input from that report.
+### Provider input reconstructed from the job result
 
 ```json
 {
