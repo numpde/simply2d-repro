@@ -27,7 +27,7 @@ the six published checkpoints belongs to the model qualification lane.
 ## Live interpreter
 
 After changing the prompt, tool schema or chat model, use the current provider
-image and the [localhost interpreter settings](../README.md#localhost-deployment).
+image and the [localhost interpreter settings](../deployments/localhost/config/provider.toml).
 
 ```sh
 make interpreter/model-behavior DOCKER_CONTEXT=science

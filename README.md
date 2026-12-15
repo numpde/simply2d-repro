@@ -42,9 +42,3 @@ The JSON result (`simply2d.prediction.v2`) identifies the atoms as
   "output": {"verbosity": "medium", "shift_significant_digits": 4}
 }
 ```
-
-## Localhost deployment
-
-Run `make help` for setup, build and deployment commands. Configure the
-API credentials and chat endpoint for the [localhost deployment](deployments/localhost/).
-See the [test guide](tests/README.md) for examples and checks.
