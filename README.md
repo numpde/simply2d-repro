@@ -4,7 +4,7 @@ Six-nucleus chemical-shift prediction from an ordered collection of molecular
 structures and reported conditions. Carbon results identify carbon atoms;
 hydrogen results are attached-proton means; F/P/B/Si results identify native
 symmetry groups. The implementation is qualified on CPU against all six released
-checkpoints. Native CUDA BF16 and live Hub acceptance remain unperformed.
+checkpoints. Native CUDA BF16 remains unqualified.
 
 The authoritative scientific scope is in
 [the implementation brief](notes/000_implementation_brief.txt). The
@@ -79,7 +79,7 @@ retries stay with the SDK. Scientific failures are never automatically replayed.
 Send structured JSON. A single molecule is a one-entry collection:
 
 ```json
-{"entries":[{"smiles":"COc1ccc(F)cc1","nuclei":["13C","1H","19F"],"solvent":"CDCl3"}]}
+{"entries":[{"smiles":"COc1ccc(F)cc1","nuclei":["13C","1H","19F"],"solvent":"CDCl3"}],"output":{"verbosity":"max","shift_significant_digits":5}}
 ```
 
 The collection preserves repeated structures and labels under separate conditions:
@@ -91,12 +91,27 @@ The collection preserves repeated structures and labels under separate condition
 ]}
 ```
 
-The SDK derives the input schema from `model/wire.py`; unrecognized fields or
+The SDK derives the Job schema from `JobInput` and the worker's molecular records. Unrecognized fields or
 nuclei are rejected. Prose interpretation is not configured. Native solvent
 normalization distinguishes unknown, named and other/mixed solvents. Each loaded
 model reports whether it actually consumes solvent conditioning.
 
-`simply2d.prediction.v1` returns one entry outcome per occurrence, in input order.
+`simply2d.prediction.v2` returns one entry outcome per occurrence, in input order.
+The optional `output` object controls the public report only. The default is
+`medium` with four significant digits. Set `shift_significant_digits` to an
+integer from 1 through 10. Published shifts are JSON numbers in ppm, rounded
+after inference. Trailing zeros carry no meaning. The report records both
+effective settings.
+
+| `verbosity` | Report contents |
+| --- | --- |
+| `low` | All outcomes, mappings, conditions, limitations and verified model identities |
+| `medium` | Also the exact `source_smiles` list in occurrence order |
+| `max` | Also the worker's device and library versions in `runtime` |
+
+Unselected `source_smiles` and `runtime` fields are null. Admission reserves
+space for the largest report at every level.
+
 Each prepared entry accounts for every selected nucleus. Unsupported molecules
 retain explicit entry rejections; absent target sites produce `no_eligible_sites`.
 A nonfinite scientific value produces `model_failed` for its nucleus, without

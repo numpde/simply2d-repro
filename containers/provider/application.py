@@ -17,10 +17,12 @@ from provider_core.analysis import (
 from provider_core.attempt_record import AcknowledgedAttempt, ProtectedEvidence
 from provider_core.contribution_errors import ErrorCode, ScientificRejection
 from provider_core.diagnostic_reporting import ReportingSettings
-from provider_core.payload import EncodedPayload, JsonDataclassCodec, PayloadRejected
+from provider_core.payload import JsonDataclassCodec, PayloadRejected
 from provider_core.validation.upstream.nmr.v1.job_input import VerifiedJobInput
-from wire import PredictionRequest, PredictionResult, require_complete_result
+from wire import PredictionRequest, require_complete_result
 
+from job_input import JobInput
+from prediction_report import encode_report
 from provider import Provider, open_provider
 
 DISPLAY_NAME = "Simply2D"
@@ -62,8 +64,8 @@ class Session:
     def __init__(self, provider: Provider, *, load_reporting: Callable[[], ReportingSettings] | None = None) -> None:
         self.provider = provider
         self.reporting = ReportingSettings.load() if load_reporting is None else load_reporting()
-        self.codec = JsonDataclassCodec(format="simply2d.request.v1", value_type=PredictionRequest)
-        self.request = None
+        self.codec = JsonDataclassCodec(format="simply2d.job_input.v1", value_type=JobInput)
+        self.job_input = None
         self.prepared = None
 
     async def prepare(
@@ -76,16 +78,17 @@ class Session:
         """Decode the collection without dispatch and retain a single-use handle."""
 
         try:
-            self.request = self.codec.decode(instructions.specification_bytes)
+            job_input = self.codec.decode(instructions.specification_bytes)
         except PayloadRejected as error:
             return AnalysisFailure(
                 code=FailureCode.INVALID_INPUT,
-                message="Simply2D requires an entries collection with SMILES and selected nuclei.",
+                message="Check the Simply2D entries, selected nuclei and optional output settings.",
                 error=error,
                 reporting=self.reporting,
             )
 
         report_condition.require_execution()
+        self.job_input = job_input
 
         self.prepared = PreparedAnalysis(
             ProtectedEvidence("simply2d.input_digest.v1", sha256(instructions.specification_bytes).hexdigest().encode())
@@ -106,13 +109,16 @@ class Session:
 
         self.prepared = None
 
+        scientific_request = PredictionRequest(self.job_input.entries)
+
         try:
-            result = await self.provider.inference(
-                scientific_input=self.request,
+            scientific_report = await self.provider.inference(
+                scientific_input=scientific_request,
                 require_execution=report_condition.require_execution
             )
 
-            require_complete_result(self.request, result)
+            require_complete_result(scientific_request, scientific_report)
+            public_report = encode_report(self.job_input, scientific_report, self.provider.max_result_bytes)
         except ScientificRejection as error:
             return AnalysisFailure(
                 code=FailureCode.INPUT_REJECTED,
@@ -123,17 +129,12 @@ class Session:
         except Exception as error:
             raise AnalysisOutcomeUnresolved("Simply2D did not return a verified scientific report") from error
 
-        payload = EncodedPayload(
-            codec=JsonDataclassCodec(format="simply2d.prediction.v1", value_type=PredictionResult),
-            value=result
-        )
-
         return AnalysisSuccess(
-            result=payload,
-            evidence=ProtectedEvidence("simply2d.result_digest.v1", sha256(payload.content).hexdigest().encode()),
+            result=public_report,
+            evidence=ProtectedEvidence("simply2d.result_digest.v1", sha256(public_report.content).hexdigest().encode()),
         )
 
     async def retire(self) -> None:
         """Release this Attempt's input while the SDK owns scientific settlement."""
         self.prepared = None
-        self.request = None
+        self.job_input = None

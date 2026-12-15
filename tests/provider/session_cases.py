@@ -57,7 +57,11 @@ class SessionCase(IsolatedAsyncioTestCase):
             ],
         )
 
-        self.scientific_provider = Provider(inference=AsyncMock(spec=ProcessCall, return_value=self.reference_report))
+        self.scientific_provider = Provider(
+            inference=AsyncMock(spec=ProcessCall, return_value=self.reference_report),
+            max_result_bytes=786432,
+        )
+
         self.reporting_settings = ReportingSettings.load()
         self.analysis_session = Session(self.scientific_provider, load_reporting=lambda: self.reporting_settings)
         self.execution_condition = SimpleNamespace(require_execution=Mock())

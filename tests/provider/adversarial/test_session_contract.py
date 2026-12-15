@@ -6,10 +6,56 @@ from application import Session
 from provider_core.analysis import AnalysisFailure, AnalysisOutcomeUnresolved
 from provider_core.contribution_errors import ScientificRejection
 from session_cases import SessionCase
+from wire import SitePrediction
 
 
 class SessionBoundaryTests(SessionCase):
     """Challenge scientific dispatch and publication through the Attempt owner."""
+
+    async def test_refuse_invalid_output_preferences_before_dispatch(self) -> None:
+        """The same strict contract covers display choices and scientific inputs."""
+
+        for output_settings in (
+            {"verbosity": "debug"},
+            {"precision": "fp16"},
+            *(
+                {"shift_significant_digits": digits}
+                for digits in (True, 0, 11, 2.5, "4")
+            ),
+        ):
+            with self.subTest(output_settings=output_settings):
+                preparation_outcome = await self.prepare_specification(
+                    {"entries": [{"smiles": "CC", "nuclei": ["13C"]}], "output": output_settings}
+                )
+
+                self.assertIsInstance(preparation_outcome, AnalysisFailure)
+
+        self.scientific_provider.inference.assert_not_awaited()
+
+    async def test_oversized_public_report_cannot_be_delivered(self) -> None:
+        """Exercise the public byte ceiling after successful worker completion."""
+        self.scientific_provider.max_result_bytes = 100
+        prepared_request = await self.prepare_default_request()
+
+        with self.assertRaises(AnalysisOutcomeUnresolved) as unresolved:
+            await self.analysis_session.execute(prepared_request, report_condition=self.execution_condition)
+
+        self.assertIn("report_bytes=", str(unresolved.exception.__cause__))
+        self.scientific_provider.inference.assert_awaited_once()
+
+    async def test_rounding_overflow_cannot_be_published_as_a_shift(self) -> None:
+        """A finite value can overflow when rounded to one significant digit."""
+        self.reference_report.entries[0].nuclei[0].sites[0] = SitePrediction("atom", [1], 1.79e308)
+
+        prepared_request = await self.prepare_specification(
+            {"entries": [{"smiles": "CC", "nuclei": ["13C"]}], "output": {"shift_significant_digits": 1}}
+        )
+
+        with self.assertRaises(AnalysisOutcomeUnresolved) as unresolved:
+            await self.analysis_session.execute(prepared_request, report_condition=self.execution_condition)
+
+        self.assertIsInstance(unresolved.exception.__cause__, ValueError)
+        self.scientific_provider.inference.assert_awaited_once()
 
     async def test_malformed_structured_fields_are_rejected_before_science(self) -> None:
         """Unknown nuclei, nontext structures and undeclared fields cannot reach science."""

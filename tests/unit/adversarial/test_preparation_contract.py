@@ -11,6 +11,16 @@ from wire import PredictionEntry, PredictionRequest
 class PreparationBoundaryTests(PreparationCase):
     """Challenge atom correspondence and admission without replacing preparation."""
 
+    def test_reserve_includes_escaped_source_smiles_even_for_rejected_entries(self) -> None:
+        """The report can return exact inputs alongside a short per-entry rejection."""
+        rejected_entry = PredictionEntry("☃" * 3000, ["13C"])
+        prediction_request = PredictionRequest([PredictionEntry("CC", ["13C"]), rejected_entry])
+
+        with self.assertRaises(ScientificRejection) as admission_refusal:
+            preparation.prepare_request(prediction_request, work_limits(max_result_bytes=16000))
+
+        self.assertEqual("result_limit", admission_refusal.exception.code)
+
     def test_removed_explicit_hydrogen_keeps_its_source_parent_relationship(self) -> None:
         """Removed source H indices remain attached to the surviving oxygen parent."""
         prepared_graph = self.prepare_graph("[H:80][O:6][CH3:7]")

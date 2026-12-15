@@ -213,6 +213,11 @@ def prepare_request(
 
     reserved_result_bytes = (
         metadata_bytes
+        # Reserve the largest public projection even for rejected occurrences.
+        + len(json.dumps([
+            entry.smiles
+            for entry in prediction_request.entries
+        ], ensure_ascii=True))
         + sum(
             (graph.size * len(graph.result.requested_nuclei) * 256)
             for graph in prepared_graphs

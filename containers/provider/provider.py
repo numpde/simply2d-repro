@@ -16,6 +16,7 @@ class Provider:
     """Keep one SDK-managed scientific call resident across Hub attempts."""
 
     inference: ProcessCall
+    max_result_bytes: int
 
 
 def open_provider(
@@ -56,6 +57,6 @@ def open_provider(
     @asynccontextmanager
     async def resources() -> AsyncIterator[Provider]:
         async with prediction_call:
-            yield Provider(prediction_call)
+            yield Provider(prediction_call, scientific_result_bytes)
 
     return resources()
