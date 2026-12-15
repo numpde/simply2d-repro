@@ -17,13 +17,11 @@ for NMRexp and Ilm-NMR-P31.
 
 ## Predicting ¹³C shifts for ethanol in two solvents
 
-### Job input
-
-Submit this sentence as the `peaks_from_mol` job specification.
+### Verbatim job text for `peaks_from_mol`
 
 > Predict ¹³C shifts for CCO in DMSO-d6 and again in CDCl3.
 
-### Published result
+### Result summary
 
 The report lists DMSO-d6 first and CDCl3 second. For each solvent, it gives
 two predicted shifts in ppm, one for ethanol’s CH₃ carbon and one for its
@@ -31,7 +29,7 @@ CH₂ carbon.
 
 ### How the provider interpreted the request
 
-The API exposes the original sentence and the report. The JSON below
+The API exposes the submitted job specification and the published report. The JSON below
 reconstructs the provider’s internal input from that report.
 
 ```json
