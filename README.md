@@ -1,6 +1,6 @@
 # Simply2D NMR provider
 
-This NMR Hub provider uses [Simply2D](https://github.com/KratenaLab/simply2d)
+This [NMR Hub](https://nmr.dapp32.com) provider uses [Simply2D](https://github.com/KratenaLab/simply2d)
 to predict ¹H, ¹³C, ¹⁹F, ³¹P, ¹¹B and ²⁹Si chemical shifts from SMILES.
 
 ## Attribution and licences
