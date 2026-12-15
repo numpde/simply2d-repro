@@ -1,0 +1,9 @@
+{
+  "specification": "Predict ¹H and ¹³C shifts for vanillin (COc1cc(C=O)ccc1O) in CDCl3. Use maximum detail and five significant digits.",
+  "expected": {
+    "entries": [
+      {"smiles":"COc1cc(C=O)ccc1O","nuclei":["1H","13C"],"solvent":"CDCl3"}
+    ],
+    "output": {"verbosity":"max","shift_significant_digits":5}
+  }
+}

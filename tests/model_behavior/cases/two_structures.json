@@ -1,0 +1,9 @@
+{
+  "specification": "Predict 13C for CCO and CN.",
+  "expected": {
+    "entries": [
+      {"smiles":"CCO","nuclei":["13C"]},
+      {"smiles":"CN","nuclei":["13C"]}
+    ]
+  }
+}

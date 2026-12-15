@@ -24,6 +24,18 @@ from provider_core.shared_grants import SharedGrants
 from provider_core.validation.upstream.nmr.v1.hello import AnalysisOffering
 
 
+def load_interpreter_settings(interpreter_configuration: dict) -> InterpreterSettings:
+    """Use the deployment's endpoint grants and transport for every interpretation."""
+
+    return InterpreterSettings.from_config(
+        {
+            "endpoints": read_interpreter_endpoints(interpreter_configuration["directory"]),
+            "policy": interpreter_configuration["policy"],
+            "transport": interpreter_configuration["transport"],
+        }
+    )
+
+
 async def serve(*, config: pathlib.Path, check_config: bool = False) -> None:
     """Keep the model loaded while the SDK job service consumes API work."""
     config = config.absolute()
@@ -55,15 +67,7 @@ async def serve(*, config: pathlib.Path, check_config: bool = False) -> None:
     ).hexdigest()
 
     api_clients = ProviderClients.from_config(deployment["api"], grants=SharedGrants(**deployment["shared"]))
-    interpreter_configuration = deployment["interpreter"]
-
-    interpreter_settings = InterpreterSettings.from_config(
-        {
-            "endpoints": read_interpreter_endpoints(interpreter_configuration["directory"]),
-            "policy": interpreter_configuration["policy"],
-            "transport": interpreter_configuration["transport"],
-        }
-    )
+    interpreter_settings = load_interpreter_settings(deployment["interpreter"])
 
     service_policy = JobServicePolicy(**deployment["service"]["policy"])
 

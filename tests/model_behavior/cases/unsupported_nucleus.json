@@ -1,0 +1,4 @@
+{
+  "specification": "Predict 13C and 15N shifts for CN.",
+  "problem": "15N is unsupported. Returning only 13C would omit part of the request."
+}

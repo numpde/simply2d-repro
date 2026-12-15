@@ -1,0 +1,9 @@
+{
+  "specification": "Predict ¹H for CCO in CDCl3 with entry_id A.\nPredict ¹³C for CN in D2O with entry_id B.",
+  "expected": {
+    "entries": [
+      {"entry_id":"A","smiles":"CCO","nuclei":["1H"],"solvent":"CDCl3"},
+      {"entry_id":"B","smiles":"CN","nuclei":["13C"],"solvent":"D2O"}
+    ]
+  }
+}

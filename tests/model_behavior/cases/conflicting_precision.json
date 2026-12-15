@@ -1,0 +1,4 @@
+{
+  "specification": "Predict 13C for CCO. Use exactly two significant digits and exactly six significant digits for the same shifts.",
+  "problem": "The same shifts cannot have both two and six significant digits."
+}

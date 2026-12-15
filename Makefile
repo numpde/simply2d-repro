@@ -14,6 +14,10 @@ upstream/init: ## Initialize the exact scientific Gitlink; no scientific executi
 test/provider: ## Run the installed provider's offline composition cases.
 	@$(provider_inputs); exec bash "$(provider_tools)/test.sh" "$(REPOSITORY_ROOT)" "$$NMR_SELECTED_DOCKER_ENDPOINT" provider provider "$$REPRO_TEST_PATTERN" "$$REPRO_TEST_WORKERS"
 
+.PHONY: interpreter/model-behavior
+interpreter/model-behavior: ## Send synthetic requests to the localhost deployment's live chat endpoint.
+	@$(provider_inputs); exec bash "$(provider_tools)/test.sh" "$(REPOSITORY_ROOT)" "$$NMR_SELECTED_DOCKER_ENDPOINT" provider interpreter-live 'test_*.py' 1
+
 test/unit: test/unit/normative test/unit/adversarial ## Run CPU adapter checks without checkpoints or credentials.
 .PHONY: test/unit/normative test/unit/adversarial
 test/unit/normative test/unit/adversarial:

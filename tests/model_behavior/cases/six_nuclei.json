@@ -1,0 +1,9 @@
+{
+  "specification": "Predict ¹⁹F, ³¹P, ¹¹B, ²⁹Si, ¹H and ¹³C shifts for FB(O)CP(=O)(O)C[Si](C)(C)C. Use seven significant figures.",
+  "expected": {
+    "entries": [
+      {"smiles":"FB(O)CP(=O)(O)C[Si](C)(C)C","nuclei":["19F","31P","11B","29Si","1H","13C"]}
+    ],
+    "output": {"shift_significant_digits":7}
+  }
+}

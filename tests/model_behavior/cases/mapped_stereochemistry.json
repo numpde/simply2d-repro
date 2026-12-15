@@ -1,0 +1,8 @@
+{
+  "specification": "Predict ¹H shifts for [13CH3:7][C@@H:8](O)C(=O)O in D2O.",
+  "expected": {
+    "entries": [
+      {"smiles":"[13CH3:7][C@@H:8](O)C(=O)O","nuclei":["1H"],"solvent":"D2O"}
+    ]
+  }
+}

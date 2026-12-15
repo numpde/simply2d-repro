@@ -1,21 +1,12 @@
 services:
   provider:
+    extends:
+      file: deployments/localhost/interpreter.yaml
+      service: interpreter
     volumes:
-    - type: bind
-      source: deployments/localhost/config
-      target: /config
-      read_only: true
-      bind:
-        create_host_path: false
     - type: bind
       source: /home/ra/.local/share/nmr/credentials/nmr.localhost/dev-local/simply2d-fw-a/credential.json
       target: /run/credentials/credential.json
-      read_only: true
-      bind:
-        create_host_path: false
-    - type: bind
-      source: /home/ra/.local/share/nmr/credentials/nmr.localhost/dev-local/simply2d-fw-a/interpreters/provider/openai-chat-completions.d
-      target: /run/credentials/interpreters/provider/openai-chat-completions.d
       read_only: true
       bind:
         create_host_path: false
@@ -28,8 +19,6 @@ services:
     mem_limit: 512m
     memswap_limit: 512m
     pids_limit: 32
-    group_add:
-    - '1000'
 configs:
   localhost_api_ca:
     file: secrets/localhost/api-ca.pem

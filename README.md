@@ -49,6 +49,8 @@ Assets and resumable partials stay in `data/checkpoints`, outside transient runs
 verified and preserved. `make weights/check DOCKER_CONTEXT=science` verifies them
 offline. Runs retain their evidence under `tmp/`; use the shared cleanup commands.
 
+## Localhost deployment
+
 The localhost deployment runs on CPU. Before API startup,
 provision its API credential at
 `/home/ra/.local/share/nmr/credentials/nmr.localhost/dev-local/simply2d-fw-a/credential.json`,
@@ -59,6 +61,10 @@ The provider also needs a chat endpoint for plain English requests. Provision
 `interpreters/provider/openai-chat-completions.d/` next to `credential.json`
 with the endpoint TOML and its sibling key file. Mounts are read-only. The SDK
 reads the files at startup and uses the shared proxy for interpreter requests.
+
+Run `make interpreter/model-behavior DOCKER_CONTEXT=science` to check the
+[prose examples](tests/README.md#live-interpreter) against that endpoint
+without starting services or submitting Jobs. `make test/provider` stays offline.
 
 Prepare the public startup files' permissions on each deployment host; Git does
 not preserve group-write permissions. `qualify` runs the selected deployment's

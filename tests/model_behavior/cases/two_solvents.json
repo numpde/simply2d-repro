@@ -1,0 +1,10 @@
+{
+  "specification": "Predict 13C shifts for CCO twice, first in DMSO-d6 and then in CDCl3. Use low verbosity.",
+  "expected": {
+    "entries": [
+      {"smiles":"CCO","nuclei":["13C"],"solvent":"DMSO-d6"},
+      {"smiles":"CCO","nuclei":["13C"],"solvent":"CDCl3"}
+    ],
+    "output": {"verbosity":"low"}
+  }
+}

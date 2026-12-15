@@ -3,6 +3,7 @@
 import json
 from dataclasses import asdict, replace
 from hashlib import sha256
+from pathlib import Path
 from unittest.mock import Mock
 
 from job_input import input_pre_start_delay_seconds
@@ -13,6 +14,22 @@ from wire import PredictionEntry, PredictionRequest, SitePrediction
 
 class SessionContractTests(SessionCase):
     """Preserve typed scientific input, terminal bytes and captured reporting."""
+
+    async def test_expected_prose_proposals_reach_preparation(self) -> None:
+        """A correct proposal must survive the provider's checks before live qualification."""
+        corpus = Path(__file__).parents[2] / "model_behavior/cases"
+
+        for case_path in sorted(corpus.glob("*.json")):
+            with self.subTest(sample=case_path.name):
+                prose_case = json.loads(case_path.read_text(encoding="utf-8"))
+
+                if "problem" in prose_case:
+                    continue
+
+                self.chat_endpoint.proposals = [("submit_input", prose_case["expected"])]
+                prepared_request = await self.prepare_specification(prose_case["specification"], self.new_session())
+
+                self.assertIsInstance(prepared_request, PreparedAnalysis)
 
     async def test_repeated_isotopic_smiles_do_not_add_a_requested_nucleus(self) -> None:
         """An isotope in a structure is independent of the requested spectrum."""

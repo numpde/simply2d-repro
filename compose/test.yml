@@ -25,6 +25,27 @@ x-test-suites: &suites
   provider:
     <<: *test
     command: [/tests/provider, --top-level, /tests/provider, --pattern, "${TEST_PATTERN:?}", --workers, "${TEST_WORKERS:?}"]
+  interpreter-live:
+    <<: *test
+    extends:
+      file: deployments/localhost/interpreter.yaml
+      service: interpreter
+    # The provider image user owns the mounted chat key.
+    user: ""
+    environment:
+      PYTHONPATH: /opt/provider
+    volumes:
+      - type: bind
+        source: ${TEST_CHECKOUT:?}/tests/model_behavior
+        target: /tests/model_behavior
+        read_only: true
+        bind: {create_host_path: false}
+      - type: volume
+        source: api-proxy
+        target: /run/nmr-api-proxy
+        read_only: true
+        volume: {nocopy: true}
+    command: [/tests/model_behavior, --top-level, /tests/model_behavior, --pattern, "test_*.py", --workers, "1"]
   unit-normative:
     <<: *test
     command: [/tests/unit/normative, --top-level, /tests/unit/normative, --pattern, "${TEST_PATTERN:?}", --workers, "${TEST_WORKERS:?}"]
@@ -64,3 +85,7 @@ x-test-suites: &suites
         bind: {create_host_path: false}
     command: [/tests/model, --top-level, /tests/model, --pattern, "${TEST_PATTERN:?}", --workers, "1"]
 services: *suites
+volumes:
+  api-proxy:
+    external: true
+    name: nmr-api-delivery-proxy-socket

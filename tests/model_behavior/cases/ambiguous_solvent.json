@@ -1,0 +1,4 @@
+{
+  "specification": "Predict ¹H for CCO in just one solvent, either D2O or CDCl3. I have not decided which.",
+  "problem": "The request requires one solvent and leaves two alternatives."
+}
