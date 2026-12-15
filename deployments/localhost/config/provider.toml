@@ -72,10 +72,9 @@ retry_admission_codes = ["capacity", "unavailable"]
 retry_scientific_failures = false
 total_seconds = 300
 
-# SDK admission accounts for the model operation. Compose enforces container limits.
 [[execution.resource_requirement]]
 kind = "cpu"
-amount = 1
+amount = 2
 unit = "thread"
 selector = "generic"
 exclusive = false
