@@ -10,23 +10,9 @@ services:
       read_only: true
       bind:
         create_host_path: false
-    configs: !override
+    configs:
     - source: localhost_api_ca
       target: /run/config/api-ca.pem
-    - source: scientific_release
-      target: /release.toml
-    cpus: 1
-    mem_limit: 512m
-    memswap_limit: 512m
-    pids_limit: 32
 configs:
   localhost_api_ca:
     file: secrets/localhost/api-ca.pem
-
-volumes:
-  api-proxy:
-    external: true
-    name: nmr-api-delivery-proxy-socket
-  api-outbox:
-    external: true
-    name: nmr-api-delivery-outbox-socket

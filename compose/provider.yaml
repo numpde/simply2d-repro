@@ -10,6 +10,10 @@ services:
       file: compose/images.yaml
       service: provider
     build: !reset null
+    cpus: 1
+    mem_limit: 512m
+    memswap_limit: 512m
+    pids_limit: 32
     platform: linux/amd64
     command:
     - --config
@@ -37,8 +41,6 @@ services:
     tmpfs:
     - /tmp:rw,nosuid,nodev,noexec,size=64m
     configs:
-    - source: deployment_provider
-      target: /config/provider.toml
     - source: scientific_release
       target: /release.toml
     volumes:
@@ -59,3 +61,12 @@ services:
     pull_policy: never
 volumes:
   provider-lifetime: {}
+  api-proxy:
+    external: true
+    name: nmr-api-delivery-proxy-socket
+  api-outbox:
+    external: true
+    name: nmr-api-delivery-outbox-socket
+configs:
+  scientific_release:
+    file: model/release.toml

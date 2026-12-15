@@ -1,17 +1,1 @@
-# CPU qualification; no GPU or API credential grant is inferred.
 name: simply2d-localhost
-services:
-  worker:
-    extends:
-      file: compose/images.yaml
-      service: worker-cuda
-    build: !reset null
-    cpus: 2
-    mem_limit: 8g
-    memswap_limit: 8g
-    pids_limit: 128
-configs:
-  deployment_provider:
-    file: deployments/localhost/config/provider.toml
-  scientific_release:
-    file: model/release.toml

@@ -1,5 +1,13 @@
 services:
   worker:
+    extends:
+      file: compose/images.yaml
+      service: worker-cuda
+    build: !reset null
+    cpus: 2
+    mem_limit: 8g
+    memswap_limit: 8g
+    pids_limit: 128
     labels:
       io.nmr-provider-tools.status: '{"worker":{"path":"/run/runner-status/status.json","role":"simply2d"}}'
     platform: linux/amd64

@@ -1,0 +1,22 @@
+services:
+  provider:
+    group_add: ['1000']
+    volumes:
+    - type: bind
+      source: deployments/nmr-dapp32-com/config
+      target: /config
+      read_only: true
+      bind:
+        create_host_path: false
+    - type: bind
+      source: /home/ra/.local/share/nmr/credentials/nmr.dapp32.com/run/simply2d-pa-a/credential.json
+      target: /run/credentials/credential.json
+      read_only: true
+      bind:
+        create_host_path: false
+    - type: bind
+      source: /home/ra/.local/share/nmr/credentials/nmr.dapp32.com/run/simply2d-pa-a/interpreters/provider/openai-chat-completions.d
+      target: /run/credentials/interpreters/provider/openai-chat-completions.d
+      read_only: true
+      bind:
+        create_host_path: false
