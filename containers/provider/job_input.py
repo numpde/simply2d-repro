@@ -1,5 +1,6 @@
 """Public Job settings share the worker's molecular collection contract."""
 
+import re
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -97,9 +98,24 @@ async def interpret(
         except PayloadRejected as invalid_proposal:
             raise ToolRejected(invalid_proposal) from invalid_proposal
 
+        remaining_text = specification
+        previous_smiles = None
+
         for molecule in job_input.entries:
-            if not (molecule.smiles.strip() and (molecule.smiles in specification)):
-                raise ToolRejected("Copy each SMILES verbatim from the specification or report the missing structure.")
+            # One structure may be requested under several consecutive conditions.
+            if molecule.smiles == previous_smiles:
+                continue
+
+            source_match = re.search(
+                rf"""(?:^|[\s,;:="'`“])\(?{re.escape(molecule.smiles)}\)?[.!?]?(?=$|[\s,;"'`”])""",
+                remaining_text,
+            )
+
+            if not (molecule.smiles.strip() and source_match):
+                raise ToolRejected("Copy each complete SMILES in source order or report the missing structure.")
+
+            remaining_text = remaining_text[source_match.end() :]
+            previous_smiles = molecule.smiles
 
         return ToolFinished(job_input)
 

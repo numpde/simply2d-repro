@@ -2,7 +2,7 @@
 
 from dataclasses import replace
 
-from provider_core.analysis import AnalysisFailure, AnalysisOutcomeUnresolved
+from provider_core.analysis import AnalysisFailure, AnalysisOutcomeUnresolved, PreparedAnalysis
 from provider_core.contribution_errors import ScientificRejection
 from provider_core.diagnostic_reporting import ReportingSettings
 from session_cases import SessionCase
@@ -37,6 +37,31 @@ class SessionBoundaryTests(SessionCase):
         self.assertEqual("interpretation_failed", preparation_outcome.code.value)
         self.assertTrue(self.chat_endpoint.retirement_confirmed)
         self.scientific_provider.inference.assert_not_awaited()
+
+    async def test_interpreter_cannot_shorten_or_reorder_structures(self) -> None:
+        """Valid SMILES can still describe a different molecule from the request."""
+
+        ethane = {"smiles": "CC", "nuclei": ["13C"]}
+        ethanol = {"smiles": "CCO", "nuclei": ["13C"]}
+        methylamine = {"smiles": "CN", "nuclei": ["13C"]}
+
+        self.chat_endpoint.proposals = [
+            ("submit_input", {"entries": [ethane, methylamine]}),
+            ("submit_input", {"entries": [methylamine, ethanol, methylamine]}),
+            ("submit_input", {"entries": [ethanol, methylamine, ethanol]}),
+        ]
+
+        preparation_outcome = await self.prepare_specification(
+            'Predict 13C for ethanol (CCO), methylamine "CN", then CCO.'
+        )
+
+        self.assertIsInstance(preparation_outcome, PreparedAnalysis)
+        self.scientific_provider.inference.side_effect = ScientificRejection("entry_limit", "Too many entries.")
+
+        await self.analysis_session.execute(preparation_outcome, report_condition=self.execution_condition)
+        submitted_entries = self.scientific_provider.inference.await_args.kwargs["scientific_input"].entries
+
+        self.assertEqual(["CCO", "CN", "CCO"], [molecule.smiles for molecule in submitted_entries])
 
     async def test_refuse_invalid_output_preferences_before_dispatch(self) -> None:
         """The same strict contract covers display choices and scientific inputs."""
