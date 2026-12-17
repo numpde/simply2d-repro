@@ -1,5 +1,6 @@
 services:
   provider:
+    restart: "on-failure:3"
     group_add: ['1000']
     volumes:
     - type: bind
